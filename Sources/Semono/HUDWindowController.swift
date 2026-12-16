@@ -1,5 +1,5 @@
 import AppKit
-import SwiftUI
+import Combine
 
 @MainActor
 final class HUDWindowController: NSObject {
@@ -12,23 +12,14 @@ final class HUDWindowController: NSObject {
     }
 
     private var window: NSWindow?
-    private var hudWindowDelegate: WindowDelegate?
+    private var hudView: HUDView?
+    private var observation: AnyCancellable?
     private var isHUDPointerHidden = false
-    private var saveSizeTimer: Timer?
-    private var reanchorTimer: Timer?
-    /// Guards the resize -> re-anchor -> resize cycle while SwiftUI lays the
-    /// HUD out for a new set of columns or font scale.
-    private var isRepositioning = false
     private var lastShowHUD: Bool?
     private var lastHUDCorner: String?
     private var lastHUDHorizontalMargin: Double?
     private var lastHUDVerticalMargin: Double?
 
-    /// Debounce for persisting the HUD size after auto-resize ends.
-    private static let sizeSaveDebounce: TimeInterval = 0.5
-    /// Delay before the first size save/re-anchor so the initial auto-size
-    /// settles.
-    private static let initialFrameSaveDelay: TimeInterval = 0.1
     /// Hide the HUD before the pointer reaches it, and keep it hidden until the
     /// pointer has clearly moved away to avoid flicker at the boundary.
     private static let hudHideDistance: CGFloat = 24
@@ -36,6 +27,10 @@ final class HUDWindowController: NSObject {
 
     func start() {
         showHUD()
+        observation = metrics.$snapshot.sink { [weak self] sample in
+            guard let self, isDisplayed else { return }
+            hudView?.update(sample)
+        }
         startSpaceObservation()
         settingsDidChange()
         NotificationCenter.default.addObserver(
@@ -51,10 +46,7 @@ final class HUDWindowController: NSObject {
         PointerMonitor.shared.hud = nil
         NotificationCenter.default.removeObserver(self)
         stopSpaceObservation()
-        saveSizeTimer?.invalidate()
-        saveSizeTimer = nil
-        reanchorTimer?.invalidate()
-        reanchorTimer = nil
+        observation = nil
     }
 
     @objc private func screenParamsChanged() {
@@ -73,7 +65,7 @@ final class HUDWindowController: NSObject {
     /// its consequence: whether the HUD is on the Space the user is looking at.
     private var spaceObservers: [NSObjectProtocol] = []
     /// The setting last installed on the window, so unrelated defaults writes
-    /// (window size saves, slider changes, …) cannot re-order the overlay.
+    /// such as slider changes cannot re-order the overlay.
     private var appliedShowInFullscreen: Bool?
     /// Re-reads the state once a membership swap has settled.
     private var membershipSettle: Task<Void, Never>?
@@ -125,6 +117,9 @@ final class HUDWindowController: NSObject {
     }
 
     func settingsDidChange() {
+        let style = HUDStyle.current()
+        hudView?.configure(style)
+        if window?.frame.size != style.size { reposition() }
         let show = SettingsStore.shared.showHUD
         let showChanged = show != lastShowHUD
         lastShowHUD = show
@@ -202,6 +197,7 @@ final class HUDWindowController: NSObject {
         let hudVisible = showHUD && OverlaySpacePolicy.isDisplayed(w)
         guard isDisplayed != hudVisible else { return }
         isDisplayed = hudVisible
+        if hudVisible { hudView?.update(metrics.snapshot) }
         onVisibilityChange?()
     }
 
@@ -251,7 +247,8 @@ final class HUDWindowController: NSObject {
 
     private func showHUD() {
         guard let screen = preferredScreen else { return }
-        let frame = hudFrame(for: screen)
+        let style = HUDStyle.current()
+        let frame = hudFrame(for: screen, size: style.size)
 
         let w = NSWindow(
             contentRect: frame,
@@ -276,19 +273,9 @@ final class HUDWindowController: NSObject {
         appliedShowInFullscreen = SettingsStore.shared.showInFullscreen
         w.isReleasedWhenClosed = false
 
-        let hosting = NSHostingView(rootView: HUDView(coordinator: metrics))
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        w.contentView = hosting
-
-        let delegate = WindowDelegate(
-            onResize: { [weak self, weak w] in
-                self?.scheduleSizeSave(w)
-                self?.reposition()
-                self?.scheduleReanchor()
-            }
-        )
-        hudWindowDelegate = delegate
-        w.delegate = delegate
+        let view = HUDView(style: style)
+        hudView = view
+        w.contentView = view
 
         // orderFrontRegardless rather than makeKeyAndOrderFront: a borderless
         // window never becomes key, and showing the HUD over a full-screen app
@@ -299,66 +286,13 @@ final class HUDWindowController: NSObject {
         }
         window = w
         updateOverlayState()
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.initialFrameSaveDelay) { [weak self, weak w] in
-            self?.saveSize(w)
-            self?.reposition()
-        }
     }
 
-    /// Snaps the HUD to the selected corner of the screen it is on. The
-    /// persisted setting is the single source of truth for launch, corner
-    /// changes and content-driven resizes.
     private func reposition() {
-        guard let w = window, !isRepositioning else { return }
-        let screen = w.screen ?? preferredScreen
-        guard let screen else { return }
-        // Use the live window size, not the debounced saved size: a
-        // right-anchored HUD must keep its right edge fixed while SwiftUI
-        // grows it for new columns or a larger font.
-        let target = hudFrame(for: screen, size: w.frame.size)
+        guard let w = window, let screen = w.screen ?? preferredScreen else { return }
+        let target = hudFrame(for: screen, size: HUDStyle.current().size)
         guard w.frame != target else { return }
-        isRepositioning = true
         w.setFrame(target, display: true, animate: false)
-        isRepositioning = false
-    }
-
-    /// Re-anchors after SwiftUI changes the window's content size. Debounced
-    /// so a layout pass does not repeatedly move the window.
-    private func scheduleReanchor() {
-        reanchorTimer?.invalidate()
-        reanchorTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.reposition() }
-        }
-    }
-
-    private func scheduleSizeSave(_ w: NSWindow?) {
-        saveSizeTimer?.invalidate()
-        saveSizeTimer = Timer.scheduledTimer(withTimeInterval: Self.sizeSaveDebounce, repeats: false) { [weak self, weak w] _ in
-            guard let self, let w else { return }
-            Task { @MainActor in self.saveSize(w) }
-        }
-    }
-
-    private func saveSize(_ w: NSWindow?) {
-        guard let w else { return }
-        let size = w.frame.size
-        let settings = SettingsStore.shared
-        if settings.hudWidth != size.width { settings.hudWidth = size.width }
-        if settings.hudHeight != size.height { settings.hudHeight = size.height }
-    }
-
-    /// The corner is the persisted position; the saved size is only a hint for
-    /// the first layout, then the window auto-sizes to its SwiftUI content.
-    private func hudFrame(for screen: NSScreen) -> NSRect {
-        let store = SettingsStore.shared
-        let size: CGSize
-        if store.hudWidth > 0, store.hudHeight > 0 {
-            size = CGSize(width: store.hudWidth, height: store.hudHeight)
-        } else {
-            size = HUDFrame.defaultSize
-        }
-        return hudFrame(for: screen, size: size)
     }
 
     private func hudFrame(for screen: NSScreen, size: CGSize) -> NSRect {
@@ -373,16 +307,4 @@ final class HUDWindowController: NSObject {
         )
     }
 
-}
-
-// MARK: - Window Delegate
-
-private final class WindowDelegate: NSObject, NSWindowDelegate {
-    let onResize: (() -> Void)?
-
-    init(onResize: (() -> Void)? = nil) {
-        self.onResize = onResize
-    }
-
-    func windowDidResize(_ notification: Notification) { onResize?() }
 }

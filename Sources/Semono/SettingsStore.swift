@@ -15,6 +15,9 @@ final class SettingsStore: ObservableObject {
     private var defaultsObserver: NSObjectProtocol?
 
     private init() {
+        if !availableFonts.contains(where: { $0.name == fontName }) {
+            availableFonts.append((fontName, NSFont(name: fontName, size: 11)?.displayName ?? fontName))
+        }
         if statusBarMetric == "pressure" {
             statusBarMetric = StatusBarMetric.compressed.rawValue
         }
@@ -40,9 +43,7 @@ final class SettingsStore: ObservableObject {
         static let refreshCustomSeconds: Double = 1.0
         static let launchAtLogin = true
         static let backgroundOpacity = 0.9
-        static let hudTheme = HUDTheme.light.rawValue
-        static let hudWidth: Double = -1
-        static let hudHeight: Double = -1
+        static let hudTheme = HUDTheme.dark.rawValue
         static let hudCorner = HUDPosition.bottomRight.rawValue
         static let hudMarginHorizontal: Double = 0
         static let hudMarginVertical: Double = 0
@@ -59,6 +60,7 @@ final class SettingsStore: ObservableObject {
         static let showStorageColumn = false
         static let showNetworkColumn = true
         static let useBlockDisplay = false
+        static let useContinuousColors = false
         static let autoUpdateCheck = true
         static let appLanguage = LocaleManager.detectSystemLanguage()
     }
@@ -88,8 +90,6 @@ final class SettingsStore: ObservableObject {
     @AppStorage("launchAtLogin") var launchAtLogin = Defaults.launchAtLogin
     @AppStorage("backgroundOpacity") var backgroundOpacity = Defaults.backgroundOpacity
     @AppStorage("hudTheme") var hudTheme = Defaults.hudTheme
-    @AppStorage("hudWidth") var hudWidth = Defaults.hudWidth
-    @AppStorage("hudHeight") var hudHeight = Defaults.hudHeight
     @AppStorage("hudCorner") var hudCorner = Defaults.hudCorner
     @AppStorage("hudMarginHorizontal") var hudMarginHorizontal = Defaults.hudMarginHorizontal
     @AppStorage("hudMarginVertical") var hudMarginVertical = Defaults.hudMarginVertical
@@ -106,50 +106,28 @@ final class SettingsStore: ObservableObject {
     @AppStorage("showStorageColumn") var showStorageColumn = Defaults.showStorageColumn
     @AppStorage("showNetworkColumn") var showNetworkColumn = Defaults.showNetworkColumn
     @AppStorage("useBlockDisplay") var useBlockDisplay = Defaults.useBlockDisplay
+    @AppStorage("useContinuousColors") var useContinuousColors = Defaults.useContinuousColors
     @AppStorage("autoUpdateCheck") var autoUpdateCheck = Defaults.autoUpdateCheck
     @AppStorage("appLanguage") var appLanguage = Defaults.appLanguage
 
-    /// Fixed-pitch fonts available for the HUD. Starts with the bundled
-    /// Departure Mono; `loadAvailableFontsIfNeeded` fills in the system's
-    /// fixed-pitch families off the main thread (the enumeration constructs
-    /// an NSFont per candidate and can take hundreds of milliseconds).
-    @Published private(set) var availableFonts: [(name: String, label: String)] = [
-        (Defaults.fontName, "Departure Mono")
-    ]
+    @Published private(set) var availableFonts: [(name: String, label: String)] =
+        [(Defaults.fontName, "Departure Mono")] + HUDSystemFont.allCases.map { ($0.rawValue, $0.label) }
+    private var requestedFonts = false
 
-    @MainActor
     func loadAvailableFontsIfNeeded() {
-        guard availableFonts.count <= 1 else { return }
-        let bundled = (name: Defaults.fontName, label: "Departure Mono")
-        Task.detached(priority: .userInitiated) {
-            let fonts = Self.loadAvailableFonts(bundled: bundled)
-            await MainActor.run {
-                SettingsStore.shared.availableFonts = fonts
-            }
+        guard !requestedFonts else { return }
+        requestedFonts = true
+        let existing = Set(availableFonts.map(\.name))
+        Task {
+            let installed = await Task.detached(priority: .userInitiated) {
+                let names = NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? []
+                return Set(names).subtracting(existing).compactMap { name -> (String, String)? in
+                    guard let font = NSFont(name: name, size: 11), font.isFixedPitch else { return nil }
+                    return (name, font.displayName ?? name)
+                }.sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
+            }.value
+            availableFonts.append(contentsOf: installed)
         }
-    }
-
-    /// Enumerates the system's fixed-pitch fonts. Not actor-isolated so it
-    /// can run off the main thread.
-    nonisolated static func loadAvailableFonts(bundled: (name: String, label: String)) -> [(name: String, label: String)] {
-        var fonts: [(String, String)] = [bundled]
-
-        for family in NSFontManager.shared.availableFontFamilies.sorted() {
-            guard let members = NSFontManager.shared.availableMembers(ofFontFamily: family) else { continue }
-            for m in members {
-                // Members are [PostScriptName, familyName, traits, weight]; the
-                // traits mask is not checked because `isFixedPitch` already
-                // covers the intent (a trait test like `== 5` would wrongly
-                // admit only the bold-italic member of each family).
-                guard let psName = m[0] as? String,
-                      let font = NSFont(name: psName, size: 11),
-                      font.isFixedPitch
-                else { continue }
-                fonts.append((psName, family))
-                break
-            }
-        }
-        return fonts
     }
 
     func resetToDefaults() {
@@ -163,8 +141,6 @@ final class SettingsStore: ObservableObject {
         launchAtLogin = Defaults.launchAtLogin
         backgroundOpacity = Defaults.backgroundOpacity
         hudTheme = Defaults.hudTheme
-        hudWidth = Defaults.hudWidth
-        hudHeight = Defaults.hudHeight
         hudCorner = Defaults.hudCorner
         hudMarginHorizontal = Defaults.hudMarginHorizontal
         hudMarginVertical = Defaults.hudMarginVertical
@@ -181,6 +157,7 @@ final class SettingsStore: ObservableObject {
         showStorageColumn = Defaults.showStorageColumn
         showNetworkColumn = Defaults.showNetworkColumn
         useBlockDisplay = Defaults.useBlockDisplay
+        useContinuousColors = Defaults.useContinuousColors
         autoUpdateCheck = Defaults.autoUpdateCheck
         appLanguage = Defaults.appLanguage
     }

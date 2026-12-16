@@ -389,6 +389,11 @@ struct SettingsView: View {
                     }
                 }
                 SettingsToggleRow(
+                    title: t("Continuous Color Scale"),
+                    description: t("Blend HUD colors between the five levels as readings change."),
+                    isOn: $settings.useContinuousColors
+                )
+                SettingsToggleRow(
                     title: t("Block Display"),
                     description: t("Draw percentage metrics as block bars instead of digits."),
                     isOn: $settings.useBlockDisplay

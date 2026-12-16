@@ -100,11 +100,13 @@ final class SamplingCoordinator: ObservableObject {
 
         // One loop serializes helper requests. The monitor can refresh every
         // three seconds without accelerating expensive, unrelated HUD reads.
-        let temperatureInterval = monitoringTemperature ? 3 : max(3, interval)
-        loop = Task { [weak self, flags, interval, read, sampler] in
+        var regular = flags
+        regular.temperature = nil
+        let sharedTick = !monitoringTemperature && !regular.isEmpty
+        let temperatureInterval = Self.temperatureInterval(interval, sharedTick: sharedTick,
+                                                            monitoring: monitoringTemperature)
+        loop = Task { [weak self, flags, interval, read, sampler, regular] in
             var working = sampler
-            var regular = flags
-            regular.temperature = nil
             let clock = ContinuousClock()
             var nextRegular = regular.isEmpty ? nil : clock.now
             var nextTemperature = flags.temperature == nil ? nil : clock.now
@@ -130,12 +132,25 @@ final class SamplingCoordinator: ObservableObject {
                 }
                 self?.sampler = working
                 self?.publish(frame)
-                guard let next = [nextRegular, nextTemperature].compactMap({ $0 }).min() else { return }
+                // A closed tool does not need a separate wakeup for temperature.
+                let next: ContinuousClock.Instant
+                if let regular = nextRegular {
+                    next = sharedTick ? regular : min(regular, nextTemperature ?? regular)
+                } else if let temperature = nextTemperature {
+                    next = temperature
+                } else {
+                    return
+                }
                 do {
                     try await clock.sleep(until: next, tolerance: .seconds(min(interval * 0.2, 0.5)))
                 } catch { return }
             }
         }
+    }
+
+    static func temperatureInterval(_ interval: TimeInterval, sharedTick: Bool, monitoring: Bool) -> TimeInterval {
+        if monitoring { return 3 }
+        return sharedTick ? ceil(3 / interval) * interval : max(3, interval)
     }
 
     private func publish(_ sample: Sampler.Sample) {

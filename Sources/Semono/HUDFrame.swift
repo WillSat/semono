@@ -89,18 +89,3 @@ enum HUDPosition: String, CaseIterable, Identifiable, Sendable {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 }
-
-/// Default HUD placement: bottom-left of the whole display. The size is a
-/// starting estimate; the window auto-sizes to its SwiftUI content and is
-/// re-anchored after layout.
-enum HUDFrame {
-    static let defaultSize = CGSize(width: 140, height: 24)
-
-    static func defaultFrame(for screen: NSScreen) -> CGRect {
-        HUDPosition.bottomLeft.frame(
-            for: defaultSize,
-            screenFrame: screen.frame,
-            topEdge: screen.visibleFrame.maxY
-        )
-    }
-}

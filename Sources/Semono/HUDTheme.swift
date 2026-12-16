@@ -1,8 +1,6 @@
 import Foundation
 
-/// HUD color treatment. Dark is the original translucent black panel with
-/// light text; light is a white panel with darker text and a deeper metric
-/// palette for contrast.
+/// The HUD uses separate text and metric palettes for each background.
 enum HUDTheme: String, CaseIterable, Identifiable, Sendable {
     case dark
     case light

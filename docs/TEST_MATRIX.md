@@ -33,6 +33,18 @@ only real hardware and Spaces can exercise.
 - Full-screen app with “Show in fullscreen” on and off.
 - Stage Manager / Mission Control Space changes.
 
+## HUD rendering and power
+
+- Compare light and dark themes at 1× and 2× backing scale. Check all columns,
+  missing readings, 100% CPU, three-digit temperatures, and GB/s transfers.
+- Check square corners, consistent label and arrow color and instant updates.
+  Change the font, theme and display scale and check for stale cached readings.
+- Enable Hide When Near and Screen Corners together. After the pointer rests,
+  move it into and out of the HUD, including during a drag and across Spaces.
+- Compare CPU time and wakeups at the same interval and with identical columns.
+  At 2 seconds the HUD shares every second tick with temperature sampling.
+  The open Temperature Monitor retains its independent 3-second cadence.
+
 ## Windows and HUD position
 
 - With another app frontmost, open Device Information and Settings from the

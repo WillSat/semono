@@ -32,6 +32,26 @@ enum ColorScale {
         return table[Int((max(0, min(1, usage)) * 100.0).rounded())]
     }
 
+    // More muted highlights keep small numerals legible on the tinted panel.
+    private static let hudDark = hudPalette([0x6FCBFF, 0x64E4C0, 0xF4D576, 0xFF9A62, 0xFF6F81])
+    private static let hudLight = hudPalette([0x076BC7, 0x007C64, 0x996200, 0xC44712, 0xC42A42])
+
+    // The five original colors sit at indices 0, 25, 50, 75 and 100.
+    private static func hudPalette(_ hex: [UInt32]) -> [NSColor] {
+        let anchors = hex.map(NSColor.init(hex:))
+        return (0...100).map { index in
+            let lower = index / 25
+            let remainder = index % 25
+            guard remainder != 0 else { return anchors[lower] }
+            return NSColor.lerp(anchors[lower], anchors[lower + 1], CGFloat(remainder) / 25)
+        }
+    }
+
+    static func hudColor(index: Int, light: Bool) -> NSColor {
+        let colors = light ? hudLight : hudDark
+        return colors[min(colors.count - 1, max(index, 0))]
+    }
+
     private static func interpolate(_ t: Double, anchors: [(Double, NSColor)]) -> Color {
         var lower = anchors[0]
         var upper = anchors[anchors.count - 1]

@@ -192,7 +192,7 @@ final class ScreenCornerOverlayController {
 
     /// The masks must stay click-through, so hover is sampled from the global
     /// pointer location instead of using a tracking area that would consume
-    /// clicks. The timer exists only while the effect is enabled.
+    /// clicks. Position monitoring is shared with the HUD.
     private func startHoverTracking() {
         if PointerMonitor.shared.corners == nil {
             PointerMonitor.shared.corners = { [weak self] point in self?.updateHover(at: point) }

@@ -17,6 +17,17 @@ A lightweight menu bar app with a floating pixel-art HUD for macOS.
 - Sampling follows what is on screen, so hidden surfaces do not keep their metrics alive.
 - Native Settings window for appearance, columns, menu bar, position and startup.
 
+### HUD
+
+The default four columns occupy 232 × 43 points at the standard font size.
+The HUD defaults to the dark theme and five color levels. Appearance settings
+let you enable a continuous color scale and choose an installed fixed-pitch
+face or one of four SF Mono weights. Labels and arrows use a single neutral color. The rectangular HUD updates
+changed readings immediately and reuses cached images for repeated values.
+HUD temperature reads share regular refreshes when other metrics are active.
+At the default 2-second interval, temperatures refresh every 4 seconds unless
+Temperature Monitor is open.
+
 ### Memory
 
 The HUD shows memory usage (MEM), compressed memory (CMP) and swap in use

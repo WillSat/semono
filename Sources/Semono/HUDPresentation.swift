@@ -1,0 +1,166 @@
+import AppKit
+
+enum HUDSystemFont: String, CaseIterable {
+    case regular = "system-mono-regular"
+    case medium = "system-mono-medium"
+    case semibold = "system-mono-semibold"
+    case bold = "system-mono-bold"
+
+    var weight: NSFont.Weight {
+        switch self {
+        case .regular: .regular
+        case .medium: .medium
+        case .semibold: .semibold
+        case .bold: .bold
+        }
+    }
+
+    var label: String { "SF Mono " + String(describing: self).capitalized }
+
+    static func resolve(_ name: String, size: CGFloat) -> NSFont {
+        if let system = Self(rawValue: name) {
+            return .monospacedSystemFont(ofSize: size, weight: system.weight)
+        }
+        return NSFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .medium)
+    }
+}
+
+/// Only visible precision belongs in the comparison key. Sensor noise below
+/// that precision must not invalidate a layer, even if the raw sample changed.
+struct HUDReading: Equatable {
+    enum Tint: Hashable {
+        case ink, muted, missing, heat(Int)
+    }
+    let label: String
+    let value: String
+    let tint: Tint
+    let segments: Int?
+
+    init(_ label: String, _ value: String?, tint: Tint = .ink, segments: Int? = nil) {
+        self.label = label
+        self.value = value ?? "—"
+        self.tint = value == nil ? .missing : tint
+        self.segments = segments
+    }
+}
+
+enum HUDColumn: CaseIterable {
+    case compute, temperature, fans, memory, storage, network
+
+    var railWidth: CGFloat { self == .memory ? 22 : 18 }
+
+    func readings(_ sample: Sampler.Sample, blocks: Bool, continuousColors: Bool = false) -> [HUDReading] {
+        func heat(_ fraction: Double) -> HUDReading.Tint {
+            if continuousColors {
+                return .heat(Int((max(0, min(1, fraction)) * 100).rounded()))
+            }
+            return switch fraction {
+            case ..<0.20: .heat(0)
+            case ..<0.45: .heat(25)
+            case ..<0.70: .heat(50)
+            case ..<0.90: .heat(75)
+            default: .heat(100)
+            }
+        }
+        func percent(_ label: String, _ usage: Double?) -> HUDReading {
+            guard let usage else { return HUDReading(label, nil) }
+            let number = Int(min(1, max(0, usage)) * 100)
+            let segments = blocks ? (number + 9) / 10 : nil
+            return HUDReading(label, "\(number)%", tint: heat(Double(number) / 100), segments: segments)
+        }
+        func bytes(_ label: String, _ value: UInt64?, _ ratio: Double?) -> HUDReading {
+            HUDReading(label, value.map(MetricFormat.memorySize), tint: heat(ratio ?? 0))
+        }
+        switch self {
+        case .compute:
+            return [
+                percent("CPU", sample.cpuUsage),
+                percent("GPU", sample.gpuUsage),
+                HUDReading("PWR", sample.powerUsage.map(MetricFormat.power))
+            ]
+        case .temperature:
+            return TemperatureSource.allCases.map { source in
+                let degrees = sample.temperatures[source]?.rounded()
+                let fraction = ((degrees ?? 20) - 20) / (source == .battery ? 35 : 80)
+                return HUDReading(source.rawValue, degrees.map { "\(Int($0))°" }, tint: heat(fraction))
+            }
+        case .fans:
+            return [
+                HUDReading("FAN", sample.fans.count.map(String.init)),
+                HUDReading("F1", sample.fans.firstRPM.map(String.init)),
+                HUDReading("F2", sample.fans.secondRPM.map(String.init))
+            ]
+        case .memory:
+            return [
+                percent("MEM", sample.memoryUsage),
+                bytes("CMP", sample.compressedBytes, sample.compressedRatio),
+                bytes("SWAP", sample.swapBytes, sample.swapRatio)
+            ]
+        case .storage:
+            let level = sample.thermalState
+            return [
+                HUDReading("DR", sample.diskReadSpeed.map(MetricFormat.speed)),
+                HUDReading("DW", sample.diskWriteSpeed.map(MetricFormat.speed)),
+                HUDReading("THM", level.map(String.init), tint: heat(Double(level ?? 0) / 3),
+                           segments: level.map { [0, 3, 7, 10][min(3, max(0, $0))] })
+            ]
+        case .network:
+            let link: HUDReading
+            if sample.networkType == "WiFi" {
+                let signal = sample.wifiRSSI
+                link = HUDReading("WiFi", signal.map(String.init),
+                                  tint: heat(ColorScale.normalizedRSSI(signal ?? 0)))
+            } else {
+                link = HUDReading("", sample.networkType, tint: .muted)
+            }
+            return [
+                link,
+                HUDReading("↑", sample.uploadSpeed.map(MetricFormat.speed)),
+                HUDReading("↓", sample.downloadSpeed.map(MetricFormat.speed))
+            ]
+        }
+    }
+}
+
+struct HUDStyle: Equatable {
+    var columns: [HUDColumn]
+    var light: Bool
+    var opacity: Double
+    var fontName: String
+    var scale: CGFloat
+    var blocks: Bool
+    var continuousColors = false
+
+    @MainActor static func current() -> Self {
+        let s = SettingsStore.shared
+        var columns: [HUDColumn] = []
+        if s.showComputeColumn { columns.append(.compute) }
+        if s.showTemperatureColumn { columns.append(.temperature) }
+        if s.showFanColumn { columns.append(.fans) }
+        if s.showMemoryColumn { columns.append(.memory) }
+        if s.showStorageColumn { columns.append(.storage) }
+        if s.showNetworkColumn { columns.append(.network) }
+        return Self(columns: columns, light: s.hudTheme == HUDTheme.light.rawValue,
+                    opacity: s.backgroundOpacity, fontName: s.fontName,
+                    scale: max(0.5, min(2, 1 + s.fontScale / 10)), blocks: s.useBlockDisplay,
+                    continuousColors: s.useContinuousColors)
+    }
+
+    // Independent of the actual strings, including missing readings and Wi-Fi changes.
+    func width(_ column: HUDColumn) -> CGFloat {
+        let points: CGFloat = switch column {
+        case .compute, .fans: 56
+        case .temperature: 54
+        case .memory, .storage: 62
+        case .network: 56
+        }
+        return (points * scale).rounded()
+    }
+
+    var rowHeight: CGFloat { (13 * scale).rounded() }
+    var inset: CGFloat { (2 * scale).rounded() }
+    var size: CGSize {
+        CGSize(width: max(1, columns.reduce(0) { $0 + width($1) } + 2 * inset),
+               height: rowHeight * 3 + inset * 2)
+    }
+}

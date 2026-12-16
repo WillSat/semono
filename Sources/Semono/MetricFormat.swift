@@ -26,7 +26,11 @@ enum MetricFormat {
     static func speed(_ bytesPerSec: Double) -> String {
         let raw: String
         guard bytesPerSec >= 0 else { return pad("0B", to: 5) }
-        if bytesPerSec >= 1_000_000 {
+        if bytesPerSec >= 999_500_000 {
+            raw = String(format: "%.1fG", bytesPerSec / 1_000_000_000)
+        } else if bytesPerSec >= 99_950_000 {
+            raw = String(format: "%.0fM", bytesPerSec / 1_000_000)
+        } else if bytesPerSec >= 999_500 {
             raw = String(format: "%.1fM", bytesPerSec / 1_000_000)
         } else if bytesPerSec >= 10_000 {
             raw = String(format: "%dK", Int(bytesPerSec / 1_000))
