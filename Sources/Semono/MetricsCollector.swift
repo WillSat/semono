@@ -74,10 +74,8 @@ struct Sampler: Sendable {
     struct Flags: Sendable, Equatable {
         var collectGPU: Bool
         var collectCPU: Bool
-        var collectUsage: Bool
-        var collectPressure: Bool
+        var collectMemory: Bool
         var collectSwap: Bool
-        var collectMemory: Bool { collectUsage || collectPressure || collectSwap }
         var collectPower: Bool
         var collectStorage: Bool
         var collectNetwork: Bool
@@ -101,7 +99,7 @@ struct Sampler: Sendable {
         }
 
         var isEmpty: Bool {
-            !collectGPU && !collectCPU && !collectMemory && !collectPower
+            !collectGPU && !collectCPU && !collectMemory && !collectSwap && !collectPower
                 && !collectStorage && !collectNetwork && !collectThermal && !collectFans && temperature == nil
         }
 
@@ -115,8 +113,7 @@ struct Sampler: Sendable {
             return Flags(
                 collectGPU: (columns && demand.computeColumn) || bar == .gpu,
                 collectCPU: (columns && demand.computeColumn) || bar == .cpu,
-                collectUsage: (columns && demand.memoryColumn) || bar == .memory,
-                collectPressure: (columns && demand.memoryColumn) || bar == .pressure,
+                collectMemory: (columns && demand.memoryColumn) || bar == .memory || bar == .compressed,
                 collectSwap: columns && demand.memoryColumn,
                 collectPower: (columns && demand.computeColumn) || bar == .pwr,
                 collectStorage: columns && demand.storageColumn,
@@ -137,7 +134,8 @@ struct Sampler: Sendable {
         var uploadSpeed: Double?
         var networkType: String?
         var wifiRSSI: Int?
-        var memoryPressureLevel: Int?
+        var compressedBytes: UInt64?
+        var compressedRatio: Double?
         var swapBytes: UInt64?
         var swapRatio: Double?
         var diskReadSpeed: Double?
@@ -168,8 +166,6 @@ struct Sampler: Sendable {
     private var cachedInterfaceName: String?
     private var swapCacheTime: UInt64 = 0
     private var cachedSwap: (UInt64?, Double?) = (nil, nil)
-    private var pressureCacheTime: UInt64 = 0
-    private var cachedPressure: Int?
     private var fanCacheTime: UInt64 = 0
     private var cachedFans = FanReadings()
 
@@ -180,7 +176,6 @@ struct Sampler: Sendable {
         if !flags.collectStorage { hasPrevDisk = false }
         if !flags.collectNetwork { invalidateConnectionCache() }
         if !flags.collectSwap { swapCacheTime = 0 }
-        if !flags.collectPressure { pressureCacheTime = 0 }
         if !flags.collectFans { fanCacheTime = 0 }
     }
 
@@ -230,13 +225,11 @@ struct Sampler: Sendable {
             s.fans = cachedFans
         }
         if flags.collectCPU { s.cpuUsage = readCPU() }
-        if flags.collectUsage { s.memoryUsage = MemoryReader.read()?.fraction }
-        if flags.collectPressure {
-            if Self.intervalElapsed(now: now, since: pressureCacheTime, interval: Self.swapCacheInterval) {
-                cachedPressure = MemoryReader.pressure()
-                pressureCacheTime = now
-            }
-            s.memoryPressureLevel = cachedPressure
+        // Both readouts come from the same host_statistics64 snapshot.
+        if flags.collectMemory, let memory = MemoryReader.read() {
+            s.memoryUsage = memory.fraction
+            s.compressedBytes = memory.compressed
+            s.compressedRatio = Double(memory.compressed) / Double(memory.total)
         }
         if flags.collectSwap {
             if Self.intervalElapsed(now: now, since: swapCacheTime, interval: Self.swapCacheInterval) {

@@ -46,9 +46,8 @@ struct HUDView: View {
             if settings.showMemoryColumn {
                 VStack(spacing: 0) {
                     valCell(label: "MEM", usage: metrics.memoryUsage)
-                    pressureCell
-                    MetricCell(label: "SWAP", value: optionalValue(metrics.swapBytes.map(MetricFormat.swap), width: 4),
-                               color: metrics.swapBytes == nil ? missingColor : ColorScale.color(for: metrics.swapRatio ?? 0, light: isLight))
+                    memoryCell("CMP", bytes: metrics.compressedBytes, ratio: metrics.compressedRatio)
+                    memoryCell("SWAP", bytes: metrics.swapBytes, ratio: metrics.swapRatio)
                 }
             }
 
@@ -150,31 +149,12 @@ struct HUDView: View {
         }
     }
 
-    /// PRS is a three-state kernel signal, not a percentage. Show a
-    /// right-aligned `#N` / `#W` / `#C` tag, coloured by level, instead of a
-    /// block progress bar whose height implied a granularity macOS does not
-    /// provide.
-    @ViewBuilder
-    private var pressureCell: some View {
-        HStack(spacing: 0) {
-            Text("PRS")
-                .font(.custom(currentFont, size: labelFontSz))
-                .foregroundColor(labelColor)
-            Spacer(minLength: minSpacer)
-            if let level = metrics.memoryPressureLevel {
-                Text("#\(MemoryPressure.abbreviation(for: level))")
-                    .font(.custom(currentFont, size: valueFontSz))
-                    .foregroundColor(ColorScale.color(forPressureLevel: level, light: isLight))
-                    .monospacedDigit()
-                    .lineLimit(1)
-            } else {
-                Text(MetricFormat.dash(4))
-                    .font(.custom(currentFont, size: valueFontSz))
-                    .foregroundColor(missingColor)
-                    .lineLimit(1)
-            }
-        }
-        .frame(height: cellHeight)
+    private func memoryCell(_ label: String, bytes: UInt64?, ratio: Double?) -> some View {
+        MetricCell(
+            label: label,
+            value: optionalValue(bytes.map(MetricFormat.memorySize), width: 4),
+            color: bytes == nil ? missingColor : ColorScale.color(for: ratio ?? 0, light: isLight)
+        )
     }
 
     @ViewBuilder

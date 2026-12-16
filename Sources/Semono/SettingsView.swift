@@ -446,8 +446,8 @@ struct SettingsView: View {
                     isOn: $settings.showFanColumn
                 )
                 SettingsToggleRow(
-                    title: t("Memory (MEM/PRS/SWAP)"),
-                    description: t("Memory usage, pressure level and swap."),
+                    title: t("Memory (MEM/CMP/SWAP)"),
+                    description: t("Memory usage, compressed memory and swap."),
                     isOn: $settings.showMemoryColumn
                 )
                 SettingsToggleRow(

@@ -9,13 +9,21 @@ A lightweight menu bar app with a floating pixel-art HUD for macOS.
 
 ## Features
 
-- Floating HUD with CPU, GPU, power, temperature, fan speed, memory, memory pressure, swap, disk and network metrics.
+- Floating HUD with CPU, GPU, power, temperature, fan speed, memory usage, compressed memory, swap, disk and network metrics.
 - Four-corner positioning with independent horizontal and vertical margins, plus optional full-screen Spaces.
-- Menu bar readout: CPU / GPU / PWR / MEM / PRS / NET / CPU, GPU or battery temperature / icon only, with a Show HUD toggle.
+- Menu bar readout: CPU / GPU / PWR / MEM / CMP / NET / CPU, GPU or battery temperature / icon only, with a Show HUD toggle.
 - Device Information window for browsing `system_profiler` categories, with search and grouped fields.
 - Tools window with live memory and temperature monitors and optional rounded bottom corners for the built-in display.
 - Sampling follows what is on screen, so hidden surfaces do not keep their metrics alive.
 - Native Settings window for appearance, columns, menu bar, position and startup.
+
+### Memory
+
+The HUD shows memory usage (MEM), compressed memory (CMP) and swap in use
+(SWAP). For example, `CMP 2.3G` means compressed data occupies 2.3 GB of RAM.
+MEM already includes this amount. Select **Settings → Menu Bar → Compressed
+Memory** to show CMP in the menu bar. Memory pressure remains available in
+**Tools → Memory Monitor**.
 
 ### Refresh and fans
 

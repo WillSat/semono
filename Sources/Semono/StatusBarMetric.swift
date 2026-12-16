@@ -10,7 +10,7 @@ enum StatusBarMetric: String, CaseIterable, Identifiable {
     case gpu = "gpu"
     case pwr = "pwr"
     case memory = "memory"
-    case pressure = "pressure"
+    case compressed = "compressed"
     case network = "network"
     case cpuTemperature, gpuTemperature, batteryTemperature
     case icon = "icon"
@@ -25,7 +25,7 @@ enum StatusBarMetric: String, CaseIterable, Identifiable {
         case .batteryTemperature: "BAT"
         case .pwr: "PWR"
         case .memory: "MEM"
-        case .pressure: "PRS"
+        case .compressed: "CMP"
         case .network: "NET"
         case .icon: ""
         }
@@ -38,7 +38,7 @@ enum StatusBarMetric: String, CaseIterable, Identifiable {
         case .gpu: "GPU Usage"
         case .pwr: "Power Draw"
         case .memory: "Memory Usage"
-        case .pressure: "Memory Pressure"
+        case .compressed: "Compressed Memory"
         case .network: "Network"
         case .cpuTemperature: "CPU Temperature"
         case .gpuTemperature: "GPU Temperature"
@@ -54,7 +54,7 @@ enum StatusBarMetric: String, CaseIterable, Identifiable {
         case .gpu: "Show GPU usage percentage."
         case .pwr: "Show power draw in watts."
         case .memory: "Show memory usage percentage."
-        case .pressure: "Show the memory pressure level (#N, #W, #C)."
+        case .compressed: "Show the RAM used by compressed data."
         case .network: "Show connection type, Wi-Fi signal and upload/download speed."
         case .cpuTemperature, .gpuTemperature: "Average of available sensors in °C."
         case .batteryTemperature: "Battery pack temperature in °C."
@@ -68,7 +68,7 @@ enum StatusBarMetric: String, CaseIterable, Identifiable {
         case .gpu: "display"
         case .pwr: "bolt.fill"
         case .memory: "memorychip"
-        case .pressure: "gauge.with.dots.needle.67percent"
+        case .compressed: "arrow.down.right.and.arrow.up.left"
         case .network: "network"
         case .cpuTemperature, .gpuTemperature: "thermometer.medium"
         case .batteryTemperature: "battery.75percent"
@@ -92,14 +92,13 @@ enum StatusBarMetric: String, CaseIterable, Identifiable {
             return StatusBarReadout(top: label, bottom: value, accessibility: "Power, \(value) watts")
         case .memory:
             return percentReadout(label: label, value: metrics.memoryUsage)
-        case .pressure:
-            let level = metrics.memoryPressureLevel
-            let tag = level.map { "#\(MemoryPressure.abbreviation(for: $0))" } ?? "—"
+        case .compressed:
+            let value = metrics.compressedBytes.map(MetricFormat.memorySize)?
+                .trimmingCharacters(in: .whitespaces) ?? "—"
             return StatusBarReadout(
                 top: label,
-                bottom: tag,
-                pressureLevel: level,
-                accessibility: "Memory pressure, \(tag)"
+                bottom: value,
+                accessibility: "\(LocaleManager.shared.localized(settingsTitleKey)), \(value)"
             )
         case .network:
             var top = metrics.networkType ?? "—"
@@ -139,7 +138,6 @@ enum StatusBarMetric: String, CaseIterable, Identifiable {
 struct StatusBarReadout: Equatable {
     var top: String = ""
     var bottom: String = ""
-    var pressureLevel: Int?
     var accessibility: String = ""
     var isIcon: Bool = false
 
@@ -148,13 +146,11 @@ struct StatusBarReadout: Equatable {
     init(
         top: String = "",
         bottom: String = "",
-        pressureLevel: Int? = nil,
         accessibility: String = "",
         isIcon: Bool = false
     ) {
         self.top = top
         self.bottom = bottom
-        self.pressureLevel = pressureLevel
         self.accessibility = accessibility
         self.isIcon = isIcon
     }

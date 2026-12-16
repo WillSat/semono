@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A compact, scrollable guide to the HUD's columns, pressure states, tools,
+/// A compact, scrollable guide to the HUD's columns, compressed memory, tools,
 /// and menu-bar actions.
 struct UserGuideView: View {
     @ObservedObject private var locale = LocaleManager.shared
@@ -13,7 +13,7 @@ struct UserGuideView: View {
                 header
                 readingCard
                 metricsCard
-                pressureCard
+                compressedMemoryCard
                 toolsCard
                 usingCard
             }
@@ -72,7 +72,7 @@ struct UserGuideView: View {
                 metric("°C", t("CPU, GPU and battery temperatures in °C."), 0.32)
                 metric("FAN", t("Fan count and speeds of the first two fans in RPM."), 0.20)
                 metric("MEM", t("Memory in use."), 0.45)
-                metric("PRS", t("Kernel memory pressure, shown as #N, #W or #C."), 0.60)
+                metric("CMP", t("RAM used by compressed data."), 0.32)
                 metric("SWAP", t("Swap in use."), 0.45)
                 metric("DR", t("Disk read throughput."), 0.20)
                 metric("DW", t("Disk write throughput."), 0.20)
@@ -82,18 +82,10 @@ struct UserGuideView: View {
         }
     }
 
-    private var pressureCard: some View {
-        GuideCard(title: t("Memory Pressure"), icon: "gauge.with.dots.needle.67percent", tint: .orange) {
-            Text(t("PRS is a three-state kernel signal, not a percentage."))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 10) {
-                pressureChip("#N", t("Normal"), ColorScale.color(forPressureLevel: 0, light: true))
-                pressureChip("#W", t("Warning"), ColorScale.color(forPressureLevel: 1, light: true))
-                pressureChip("#C", t("Critical"), ColorScale.color(forPressureLevel: 2, light: true))
-            }
+    private var compressedMemoryCard: some View {
+        GuideCard(title: t("Compressed Memory"), icon: "arrow.down.right.and.arrow.up.left", tint: .indigo) {
+            GuideText(t("CMP 2.3G means compressed data occupies 2.3 GB of RAM. MEM already includes this amount."))
+            GuideText(t("Choose Compressed Memory in Settings → Menu Bar to show CMP. Find memory pressure in Tools → Memory Monitor."))
         }
     }
 
@@ -181,23 +173,6 @@ struct UserGuideView: View {
         }
         .padding(10)
         .background(color.opacity(0.08), in: .rect(cornerRadius: 10))
-    }
-
-    private func pressureChip(_ code: String, _ label: String, _ color: Color) -> some View {
-        HStack(spacing: 7) {
-            Text(code)
-                .font(.system(.callout, design: .monospaced).weight(.bold))
-                .foregroundStyle(color)
-            Text(label)
-                .font(.callout)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(color.opacity(0.10), in: .rect(cornerRadius: 9))
-        .overlay {
-            RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(color.opacity(0.25))
-        }
     }
 }
 

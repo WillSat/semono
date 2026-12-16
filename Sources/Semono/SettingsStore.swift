@@ -15,6 +15,9 @@ final class SettingsStore: ObservableObject {
     private var defaultsObserver: NSObjectProtocol?
 
     private init() {
+        if statusBarMetric == "pressure" {
+            statusBarMetric = StatusBarMetric.compressed.rawValue
+        }
         // Removed presets must not leave the picker on a tag it cannot display.
         if refreshInterval != Self.customRefreshTag && !Self.refreshOptions.contains(refreshInterval) {
             refreshInterval = Defaults.refreshInterval

@@ -2,11 +2,15 @@ import Testing
 @testable import Semono
 
 struct MetricFormatTests {
-    @Test func hudSwapPadsToFour() {
-        #expect(MetricFormat.swap(0) == "  0B")
-        #expect(MetricFormat.swap(999) == "999B")
-        #expect(MetricFormat.swap(1_000) == "  1K")
-        #expect(MetricFormat.swap(2_000_000) == "  2M")
+    @Test func memorySizePadsToFour() {
+        #expect(MetricFormat.memorySize(0) == "  0B")
+        #expect(MetricFormat.memorySize(999) == "999B")
+        #expect(MetricFormat.memorySize(1_000) == "  1K")
+        #expect(MetricFormat.memorySize(2_000_000) == "  2M")
+        #expect(MetricFormat.memorySize(999_999) == "  1M")
+        #expect(MetricFormat.memorySize(999_999_999) == "1.0G")
+        #expect(MetricFormat.memorySize(2_300_000_000) == "2.3G")
+        #expect(MetricFormat.memorySize(10_000_000_000) == " 10G")
     }
 
     @Test func hudSpeedPadsToFive() {

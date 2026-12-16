@@ -55,7 +55,6 @@ final class MenubarContentView: NSView {
     // handed to CoreText unresolved; color never enters the measurement
     // path, and the draw path gets the appearance-correct value.
     private var textColor: NSColor
-    private var valueColor: NSColor
 
     // Strings are built and measured only when the readout or the effective
     // appearance changes, so the per-tick draw path allocates nothing.
@@ -66,7 +65,6 @@ final class MenubarContentView: NSView {
 
     override init(frame frameRect: NSRect) {
         textColor = Self.resolvedLabelColor(for: NSApp.effectiveAppearance)
-        valueColor = textColor
         super.init(frame: frameRect)
         wantsLayer = true
         rebuildCachedStrings()
@@ -75,7 +73,6 @@ final class MenubarContentView: NSView {
 
     required init?(coder: NSCoder) {
         textColor = Self.resolvedLabelColor(for: NSApp.effectiveAppearance)
-        valueColor = textColor
         super.init(coder: coder)
         wantsLayer = true
         rebuildCachedStrings()
@@ -91,18 +88,13 @@ final class MenubarContentView: NSView {
             return
         }
 
-        valueColor = Self.color(
-            forPressureLevel: readout.pressureLevel,
-            label: textColor,
-            appearance: effectiveAppearance
-        )
         cachedTopString = NSAttributedString(
             string: readout.top,
             attributes: [.font: Self.typeFont, .foregroundColor: textColor]
         )
         cachedBottomString = NSAttributedString(
             string: readout.bottom,
-            attributes: [.font: Self.valueFont, .foregroundColor: valueColor]
+            attributes: [.font: Self.valueFont, .foregroundColor: textColor]
         )
         cachedTopSize = cachedTopString?.size() ?? .zero
         cachedBottomSize = cachedBottomString?.size() ?? .zero
@@ -256,29 +248,4 @@ final class MenubarContentView: NSView {
         }
         return resolved
     }
-
-    /// Warnings are the one place the menu bar readout uses colour, matching
-    /// the HUD's pressure semantics without turning every metric into a tinted
-    /// item. Normal pressure and all other metrics use the menu bar label
-    /// colour, so the item keeps following light/dark menu bars.
-    private static func color(
-        forPressureLevel level: Int?,
-        label: NSColor,
-        appearance: NSAppearance
-    ) -> NSColor {
-        switch level {
-        case 1: resolved(.systemOrange, for: appearance)
-        case 2: resolved(.systemRed, for: appearance)
-        default: label
-        }
-    }
-
-    private static func resolved(_ color: NSColor, for appearance: NSAppearance) -> NSColor {
-        var resolved = color
-        appearance.performAsCurrentDrawingAppearance {
-            resolved = color.usingColorSpace(.deviceRGB) ?? color
-        }
-        return resolved
-    }
-
 }

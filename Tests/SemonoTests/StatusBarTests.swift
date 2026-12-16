@@ -23,19 +23,17 @@ struct StatusBarMetricTests {
         #expect(memory.bottom == "—")
     }
 
-    @Test func pressureReadoutUsesTheThreeStateTag() {
+    @Test func compressedReadoutUsesCompactBytesAndDistinguishesZeroFromMissing() {
         var metrics = Sampler.Sample()
-        metrics.memoryPressureLevel = 2
-        let critical = StatusBarMetric.pressure.readout(from: metrics)
-        #expect(critical.top == "PRS")
-        #expect(critical.bottom == "#C")
-        #expect(critical.pressureLevel == 2)
-
-        metrics.memoryPressureLevel = 0
-        #expect(StatusBarMetric.pressure.readout(from: metrics).bottom == "#N")
-
-        metrics.memoryPressureLevel = nil
-        #expect(StatusBarMetric.pressure.readout(from: metrics).bottom == "—")
+        let metric = StatusBarMetric.compressed
+        #expect(metric.readout(from: metrics).top == "CMP")
+        #expect(metric.readout(from: metrics).bottom == "—")
+        metrics.compressedBytes = 0
+        #expect(metric.readout(from: metrics).bottom == "0B")
+        metrics.compressedBytes = 512_000_000
+        #expect(metric.readout(from: metrics).bottom == "512M")
+        metrics.compressedBytes = 2_300_000_000
+        #expect(metric.readout(from: metrics).bottom == "2.3G")
     }
 
     @Test func networkReadoutShowsStateSignalAndBothDirections() {
@@ -63,7 +61,6 @@ struct StatusBarMetricTests {
         #expect(readout.isIcon)
         #expect(readout.top.isEmpty)
         #expect(readout.bottom.isEmpty)
-        #expect(readout.pressureLevel == nil)
     }
 
     @Test func everyMetricHasASettingsPresentation() {

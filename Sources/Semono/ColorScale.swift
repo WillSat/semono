@@ -60,7 +60,7 @@ enum ColorScale {
     }
 
     /// Three-state memory pressure palette: green normal, orange warning,
-    /// red critical. Used by the PRS indicator dot and abbreviation.
+    /// red critical. Used by the Memory Monitor.
     static func color(forPressureLevel level: Int, light: Bool = false) -> Color {
         switch level {
         case 0: return color(for: 0.25, light: light)

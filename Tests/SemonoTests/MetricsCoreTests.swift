@@ -19,13 +19,6 @@ struct MemoryPressureTests {
         #expect(MemoryPressure.level(fromRaw: 4) == 2)
     }
 
-    @Test func abbreviations() {
-        #expect(MemoryPressure.abbreviation(for: 0) == "N")
-        #expect(MemoryPressure.abbreviation(for: 1) == "W")
-        #expect(MemoryPressure.abbreviation(for: 2) == "C")
-        #expect(MemoryPressure.abbreviation(for: 99) == "C")
-    }
-
     @Test func unknownRawValueFallsBackToNormal() {
         #expect(MemoryPressure.level(fromRaw: 99) == 0)
     }

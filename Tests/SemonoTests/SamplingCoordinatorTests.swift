@@ -23,11 +23,12 @@ struct SamplingPolicyTests {
         }
     }
 
-    @Test func pressureAndMemoryHaveIndependentCosts() {
+    @Test func compressedAndUsageShareOneMemoryReadWithoutSwap() {
         let memory = Sampler.Flags.forTick(scope: .statusBarOnly, demand: .init(statusBarMetric: .memory))
-        #expect(memory.collectUsage && !memory.collectPressure && !memory.collectSwap)
-        let pressure = Sampler.Flags.forTick(scope: .statusBarOnly, demand: .init(statusBarMetric: .pressure))
-        #expect(!pressure.collectUsage && pressure.collectPressure && !pressure.collectSwap)
+        let compressed = Sampler.Flags.forTick(scope: .statusBarOnly, demand: .init(statusBarMetric: .compressed))
+        #expect(memory == compressed)
+        #expect(compressed.collectMemory && !compressed.collectSwap && !compressed.needsHelper)
+        #expect(!StatusBarVisibility.affectsSampling(hudVisible: true, demand: .init(statusBarMetric: .compressed)))
     }
 
     @Test func probeOnlyWhenVisibilityChangesDemand() {

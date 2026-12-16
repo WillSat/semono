@@ -16,13 +16,4 @@ enum MemoryPressure {
         default: return 0
         }
     }
-
-    /// Compact English abbreviation shown after the indicator dot.
-    static func abbreviation(for level: Int) -> String {
-        switch level {
-        case 0: return "N"
-        case 1: return "W"
-        default: return "C"
-        }
-    }
 }

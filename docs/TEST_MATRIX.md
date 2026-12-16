@@ -80,7 +80,7 @@ only real hardware and Spaces can exercise.
 - Hover each status menu item in light and dark appearances. Icons should
   follow the highlighted text color and return to normal on mouse exit.
   In icon-only mode, check that the chart has a lower-left origin.
-- Menu bar metrics: CPU/GPU/PWR/MEM, PRS (#N/#W/#C), NET (connection type,
+- Menu bar metrics: CPU/GPU/PWR/MEM, CMP (compressed bytes), NET (connection type,
   Wi-Fi RSSI, down/up speed), and icon-only. The network item is allowed to be
   wider than the other readouts.
 - Settings: the sidebar pages (HUD, Appearance, Columns, Menu Bar, General)
@@ -92,9 +92,10 @@ only real hardware and Spaces can exercise.
 - Battery and AC, including charging; desktop with no battery.
 - Low Power Mode.
 - Thermal pressure: idle, sustained CPU load, and a full-screen video.
-- Memory pressure: normal, warning, and critical if it can be induced safely.
-  The PRS tag must show #N, #W or #C with the matching colour; normal must
-  not show a warning level.
+- Compare CMP in the HUD and menu bar with compressed memory in Memory
+  Monitor. Zero should display as 0B and an unavailable sample as a dash.
+- Upgrade with the old memory pressure menu item selected. The menu bar
+  should show CMP, and Memory Monitor should still display pressure levels.
 
 ## Device Information
 

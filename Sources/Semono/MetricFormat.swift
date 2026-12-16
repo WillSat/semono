@@ -5,12 +5,14 @@ import Foundation
 enum MetricFormat {
     // MARK: HUD (fixed width)
 
-    /// Swap usage, right-padded to a 4-character field.
-    static func swap(_ bytes: UInt64) -> String {
+    /// Compressed memory and swap, right-aligned in a four-character field.
+    static func memorySize(_ bytes: UInt64) -> String {
         let raw: String
-        if bytes >= 1_000_000_000 {
+        if bytes >= 9_950_000_000 {
+            raw = String(format: "%.0fG", Double(bytes) / 1_000_000_000)
+        } else if bytes >= 999_500_000 {
             raw = String(format: "%.1fG", Double(bytes) / 1_000_000_000)
-        } else if bytes >= 1_000_000 {
+        } else if bytes >= 999_500 {
             raw = String(format: "%.0fM", Double(bytes) / 1_000_000)
         } else if bytes >= 1_000 {
             raw = String(format: "%.0fK", Double(bytes) / 1_000)

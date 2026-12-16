@@ -70,7 +70,7 @@ struct SamplingScopeTests {
             case .cpu: (false, true, false, false, false)
             case .pwr: (false, false, true, false, false)
             case .memory: (false, false, false, true, false)
-            case .pressure: (false, false, false, true, false)
+            case .compressed: (false, false, false, true, false)
             case .network: (false, false, false, false, true)
             case .cpuTemperature, .gpuTemperature, .batteryTemperature, .icon: (false, false, false, false, false)
             }
@@ -120,14 +120,14 @@ struct SamplingScopeTests {
         #expect(f.isEmpty)
     }
 
-    @Test func pressureAndNetworkSelectTheirSampler() {
-        let pressure = Sampler.Flags.forTick(
+    @Test func compressedAndNetworkSelectTheirSampler() {
+        let compressed = Sampler.Flags.forTick(
             scope: .statusBarOnly,
-            demand: demand(columns: false, metric: .pressure)
+            demand: demand(columns: false, metric: .compressed)
         )
-        #expect(pressure.collectMemory)
-        #expect(!pressure.collectCPU)
-        #expect(!pressure.collectNetwork)
+        #expect(compressed.collectMemory)
+        #expect(!compressed.collectCPU)
+        #expect(!compressed.collectNetwork)
 
         let network = Sampler.Flags.forTick(
             scope: .statusBarOnly,
