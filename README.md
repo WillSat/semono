@@ -1,32 +1,40 @@
 # Semono
 
-A lightweight menu bar app with a floating pixel-art HUD for macOS.
+Semono puts live Mac performance readings in a compact floating HUD and the menu bar.
+It runs on Apple Silicon Macs with macOS 26 or later.
 
-<p align="center">
-  <img src="docs/images/semono-hero.png" alt="Semono HUD, Settings and Device Information" width="49%">
-  <img src="docs/images/semono-promo-en.png" alt="Semono feature overview" width="49%">
-</p>
+[Download the latest release](https://github.com/WillSat/semono/releases/latest) · [Install](#install) · [Build from source](#build)
 
-## Features
+![Default dark HUD showing compute, CPU and GPU temperatures, battery temperature, memory and Wi-Fi activity](docs/images/semono-hero.png)
 
-- Floating HUD with CPU, GPU, power, temperature, fan speed, memory usage, compressed memory, swap, disk and network metrics.
-- Four-corner positioning with independent horizontal and vertical margins, plus optional full-screen Spaces.
-- Menu bar readout: CPU / GPU / PWR / MEM / CMP / NET / CPU, GPU or battery temperature / icon only, with a Show HUD toggle.
-- Device Information window for browsing `system_profiler` categories, with search and grouped fields.
-- Tools window with live memory and temperature monitors and optional rounded bottom corners for the built-in display.
-- Sampling follows what is on screen, so hidden surfaces do not keep their metrics alive.
-- Native Settings window for appearance, columns, menu bar, position and startup.
+The default HUD fits four columns into **232 × 43 points**. In the example above,
+the CPU is at 32% load and 42 °C. The network column shows Wi-Fi signal strength
+in dBm, followed by upload (↑) and download (↓) speeds.
 
-### HUD
+## Customize the HUD
 
-The default four columns occupy 232 × 43 points at the standard font size.
-The HUD defaults to the dark theme and five color levels. Appearance settings
-let you enable a continuous color scale and choose an installed fixed-pitch
-face or one of four SF Mono weights. Labels and arrows use a single neutral color. The rectangular HUD updates
-changed readings immediately and reuses cached images for repeated values.
-HUD temperature reads share regular refreshes when other metrics are active.
-At the default 2-second interval, temperatures refresh every 4 seconds unless
-Temperature Monitor is open.
+- **Settings → HUD** controls corner placement, horizontal and vertical margins, full-screen visibility and refresh timing.
+- **Settings → Columns** lets you hide individual columns or add Fans and Storage. Storage shows disk reads (DR), writes (DW) and thermal pressure (THM).
+- **Settings → Appearance** controls the theme, opacity, font and scale. Choose Departure Mono, one of four SF Mono weights or another installed fixed-pitch font.
+
+![Six-column HUD examples with dark block bars in Departure Mono and light continuous colors in SF Mono Medium](docs/images/semono-promo-en.png)
+
+Both examples show the same readings with all six columns enabled.
+**Block Display** replaces percentages with bars. **Continuous Color Scale**
+blends the five colors as readings change. You can enable either option
+independently. Both are off by default.
+
+New installations use the dark theme. Labels and arrows stay neutral in both
+themes. Values update without animation, and the HUD reuses cached images
+when a reading repeats.
+
+## Menu bar and tools
+
+- **Settings → Menu Bar** lets you pin CPU or GPU usage, power, memory, compressed memory, network traffic or a temperature. Choose the icon alone for a smaller footprint.
+- **Device Information** lets you search hardware and software details from `system_profiler`.
+- **Tools** includes live memory and temperature monitors and optional rounded bottom corners for the built-in display.
+
+## Reading the metrics
 
 ### Memory
 
@@ -38,9 +46,9 @@ Memory** to show CMP in the menu bar. Memory pressure remains available in
 
 ### Refresh and fans
 
-The default refresh interval is 2 seconds. The HUD offers 1, 2 and 3 second
-presets plus a custom interval. Older 4, 5 and 10 second presets reset to 2
-seconds. Existing custom intervals are preserved.
+The default refresh interval is 2 seconds. Choose a 1, 2 or 3 second preset
+or set a custom interval. Semono samples a metric only while a visible
+surface needs it.
 
 Enable **Settings → Columns → Fans** to see the reported fan count (FAN)
 and the speeds of the first two fans (F1 and F2) in RPM. This optional
@@ -56,10 +64,10 @@ models. The helper reads AppleSMC through a private, read-only interface and
 reads battery data from IOKit. Availability varies by Mac and macOS version.
 Missing values appear as a dash. No administrator privileges are required.
 
-Tools → Temperature Monitor shows sensor details and up to 15 minutes of
-in-memory history. It samples every three seconds while open. Otherwise the
-HUD and menu bar request only the temperatures they display, at most once
-every three seconds during regular sampling.
+With the default columns and 2-second refresh interval, the HUD reads
+temperatures every other refresh (4 seconds). Open **Tools → Temperature
+Monitor** for sensor details and up to 15 minutes of in-memory history.
+It samples every 3 seconds while open.
 
 ## Languages
 
@@ -69,7 +77,11 @@ The default matches the system language and falls back to English when unsupport
 
 ## Install
 
-The release is ad-hoc signed (no Developer ID). After moving Semono.app to Applications, clear the quarantine flag:
+Download the ZIP from [GitHub Releases](https://github.com/WillSat/semono/releases/latest),
+extract it and move Semono.app to Applications. The app is ad-hoc signed
+and has not been notarized by Apple. If macOS blocks the app, verify the
+ZIP against the SHA-256 digest in the release notes before clearing the
+quarantine flag for Semono:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Semono.app
