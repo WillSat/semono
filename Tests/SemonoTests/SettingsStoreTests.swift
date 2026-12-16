@@ -4,13 +4,15 @@ import Testing
 
 struct SettingsStoreTests {
     @Test @MainActor func currentSettingsAreTheDefaults() {
-        #expect(SettingsStore.Defaults.refreshInterval == 4)
+        #expect(SettingsStore.Defaults.refreshInterval == 2)
         #expect(SettingsStore.Defaults.backgroundOpacity == 0.9)
         #expect(SettingsStore.Defaults.hudCorner == HUDPosition.bottomRight.rawValue)
         #expect(SettingsStore.Defaults.hudTheme == HUDTheme.light.rawValue)
         #expect(SettingsStore.Defaults.showInFullscreen == false)
         #expect(SettingsStore.Defaults.statusBarMetric == StatusBarMetric.memory.rawValue)
         #expect(SettingsStore.Defaults.showComputeColumn)
+        #expect(SettingsStore.Defaults.showTemperatureColumn)
+        #expect(!SettingsStore.Defaults.showFanColumn)
         #expect(SettingsStore.Defaults.showMemoryColumn)
         #expect(!SettingsStore.Defaults.showStorageColumn)
         #expect(SettingsStore.Defaults.showNetworkColumn)
@@ -20,7 +22,7 @@ struct SettingsStoreTests {
     }
 
     @Test func refreshOptionsAreOrdered() {
-        #expect(SettingsStore.refreshOptions == [1, 2, 3, 4, 5, 10])
+        #expect(SettingsStore.refreshOptions == [1, 2, 3])
         #expect(SettingsStore.customRefreshTag == 0)
     }
 
@@ -42,7 +44,9 @@ struct SettingsStoreTests {
         }
 
         store.refreshInterval = 10
-        #expect(store.effectiveRefreshInterval == 10)
+        #expect(store.effectiveRefreshInterval == 2)
+        store.refreshInterval = 3
+        #expect(store.effectiveRefreshInterval == 3)
 
         store.refreshInterval = SettingsStore.customRefreshTag
         store.refreshCustomSeconds = 0.5

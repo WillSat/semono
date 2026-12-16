@@ -66,8 +66,10 @@ struct DeviceInfoView: View {
         .frame(minWidth: 900, minHeight: 580)
         .background(WindowRegistration(window: .deviceInfo))
         .task(id: selection) {
-            if let selection { store.load(selection) }
+            guard !Task.isCancelled else { return }
+            if let selection { store.load(selection) } else { store.cancel() }
         }
+        .onDisappear { store.cancel() }
     }
 
     // MARK: - Sidebar
@@ -145,10 +147,32 @@ private struct DeviceDetailView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var filteredItems: [InfoItem] {
-        guard let report else { return [] }
-        guard !query.isEmpty else { return report.items }
-        return report.items.compactMap { $0.filtered(by: query, chinese: chinese) }
+    private struct SearchKey: Equatable {
+        let query: String
+        let chinese: Bool
+        let fetchedAt: Date?
+    }
+
+    @State private var result: (key: SearchKey, items: [InfoItem])?
+    private var searchKey: SearchKey {
+        SearchKey(query: query, chinese: chinese, fetchedAt: report?.fetchedAt)
+    }
+
+    private func search(_ key: SearchKey) async {
+        guard !Task.isCancelled else { return }
+        guard !key.query.isEmpty, let report else {
+            result = nil
+            return
+        }
+        guard result?.key != key else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(120))
+            let items = try await report.search(key.query, chinese: key.chinese)
+            try Task.checkCancellation()
+            result = (key, items)
+        } catch {
+            // A newer query, language or report superseded this result.
+        }
     }
 
     private static let largeListThreshold = 20
@@ -167,10 +191,14 @@ private struct DeviceDetailView: View {
                     if let failure {
                         errorBanner(failure)
                     }
-                    if !query.isEmpty {
-                        searchCount
+                    if query.isEmpty {
+                        reportBody(report.items)
+                    } else if let result, result.key == searchKey {
+                        searchCount(result.items.count)
+                        reportBody(result.items)
+                    } else {
+                        ProgressView().controlSize(.small)
                     }
-                    reportBody
                 } else if isLoading {
                     LoadingReportView()
                 } else if let failure {
@@ -185,6 +213,7 @@ private struct DeviceDetailView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .task(id: searchKey) { [key = searchKey] in await search(key) }
     }
 
     // MARK: Header
@@ -239,7 +268,7 @@ private struct DeviceDetailView: View {
     // MARK: Body states
 
     @ViewBuilder
-    private var reportBody: some View {
+    private func reportBody(_ filteredItems: [InfoItem]) -> some View {
         if filteredItems.isEmpty {
             if query.isEmpty {
                 ContentUnavailableView(
@@ -293,10 +322,10 @@ private struct DeviceDetailView: View {
         }
     }
 
-    private var searchCount: some View {
+    private func searchCount(_ count: Int) -> some View {
         Text(chinese
-             ? "\(filteredItems.count) 个结果"
-             : "\(filteredItems.count) result\(filteredItems.count == 1 ? "" : "s")")
+             ? "\(count) 个结果"
+             : "\(count) result\(count == 1 ? "" : "s")")
             .font(.caption)
             .foregroundStyle(.secondary)
     }

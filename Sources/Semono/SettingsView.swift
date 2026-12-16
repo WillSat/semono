@@ -436,6 +436,16 @@ struct SettingsView: View {
                     isOn: $settings.showComputeColumn
                 )
                 SettingsToggleRow(
+                    title: t("Temperature (CPU/GPU/BAT)"),
+                    description: t("CPU, GPU and battery temperatures in °C."),
+                    isOn: $settings.showTemperatureColumn
+                )
+                SettingsToggleRow(
+                    title: t("Fans (FAN/F1/F2)"),
+                    description: t("Fan count and speeds of the first two fans in RPM."),
+                    isOn: $settings.showFanColumn
+                )
+                SettingsToggleRow(
                     title: t("Memory (MEM/PRS/SWAP)"),
                     description: t("Memory usage, pressure level and swap."),
                     isOn: $settings.showMemoryColumn
@@ -473,7 +483,7 @@ struct SettingsView: View {
             }
 
             SettingsNote(
-                text: t("The menu bar is the only readout while the HUD is hidden; icon-only mode stops live sampling."),
+                text: t("With the HUD hidden, Icon Only pauses sampling unless a monitor is open."),
                 icon: "eye.slash"
             )
         }

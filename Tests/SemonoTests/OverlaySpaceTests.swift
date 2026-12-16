@@ -29,6 +29,7 @@ struct SamplingScopeTests {
     private func demand(columns: Bool, metric: StatusBarMetric) -> SamplingDemand {
         SamplingDemand(
             computeColumn: columns,
+            temperatureColumn: columns,
             memoryColumn: columns,
             storageColumn: columns,
             networkColumn: columns,
@@ -71,7 +72,7 @@ struct SamplingScopeTests {
             case .memory: (false, false, false, true, false)
             case .pressure: (false, false, false, true, false)
             case .network: (false, false, false, false, true)
-            case .icon: (false, false, false, false, false)
+            case .cpuTemperature, .gpuTemperature, .batteryTemperature, .icon: (false, false, false, false, false)
             }
             #expect(f.collectGPU == expected.gpu)
             #expect(f.collectCPU == expected.cpu)

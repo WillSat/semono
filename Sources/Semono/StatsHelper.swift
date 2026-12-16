@@ -85,6 +85,7 @@ final class StatsHelper: @unchecked Sendable {
                 }
 
                 let outcome: Outcome = withLock {
+                    guard !Task.isCancelled else { return .rejected }
                     if process == nil || !(process?.isRunning ?? false) {
                         let now = DispatchTime.now().uptimeNanoseconds
                         let inBackoff: Bool
@@ -222,24 +223,23 @@ final class StatsHelper: @unchecked Sendable {
     private func handleTimeout(timer: DispatchSourceTimer) {
         var proc: Process?
         var cont: CheckedContinuation<String, Never>?
-        var alive = false
         withLock {
             guard pendingTimer === timer else { return }
             pendingTimer = nil
             proc = process
             cont = pending
-            alive = (proc?.isRunning ?? false) && cont != nil
-            if alive {
-                pending = nil
-                pendingToken = nil
-                pendingID = nil
-                pendingCommand = nil
+            pending = nil
+            pendingToken = nil
+            pendingID = nil
+            pendingCommand = nil
+            if proc?.isRunning == true {
                 warnOnce(flag: &warnedHang,
                          message: "stats_helper did not answer in time; restarting it")
             }
         }
         timer.cancel()
-        guard alive else { return }
+        // Even if the child has already exited, claim the continuation now.
+        // EOF may still be queued, or a descendant may hold the pipe open.
         killHelper(proc)
         cont?.resume(returning: "")
     }
@@ -303,14 +303,12 @@ final class StatsHelper: @unchecked Sendable {
             guard let self else { return }
             let data = handle.availableData
             let result: ReadResult = self.withLock {
+                guard self.process === task else { return .ignore }
                 if data.isEmpty {
                     // EOF: the helper died (or was terminated). Only tear down
                     // if this handle still belongs to the current process; a
                     // stale EOF from a replaced helper must not disturb the
                     // newer one or its pending request.
-                    guard let proc = self.process, proc === task else {
-                        return .ignore
-                    }
                     self.lastHelperDeath = DispatchTime.now().uptimeNanoseconds
                     handle.readabilityHandler = nil
                     self.process = nil

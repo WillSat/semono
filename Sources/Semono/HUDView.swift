@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct HUDView: View {
-    @ObservedObject var metrics: MetricsCollector
+    @ObservedObject var coordinator: SamplingCoordinator
+    private var metrics: Sampler.Sample { coordinator.snapshot }
     @ObservedObject var settings = SettingsStore.shared
 
     var body: some View {
@@ -15,8 +16,31 @@ struct HUDView: View {
                 }
             }
 
-            if settings.showComputeColumn && (settings.showMemoryColumn || settings.showStorageColumn || settings.showNetworkColumn) {
+            if settings.showComputeColumn && (settings.showTemperatureColumn || settings.showFanColumn || hasTrailingColumns) {
                 divider
+            }
+
+            if settings.showTemperatureColumn {
+                VStack(spacing: 0) {
+                    ForEach(TemperatureSource.allCases) { source in
+                        let value = metrics.temperatures.degrees(source)
+                        let color = metrics.temperatures[source].map {
+                            ColorScale.color(for: ($0 - 20) / (source == .battery ? 35 : 80), light: isLight)
+                        }
+                        MetricCell(label: source.rawValue, value: value.map { MetricFormat.pad($0, to: 4) } ?? MetricFormat.dash(4),
+                                   color: color ?? missingColor)
+                    }
+                }
+                if settings.showFanColumn || hasTrailingColumns { divider }
+            }
+
+            if settings.showFanColumn {
+                VStack(spacing: 0) {
+                    fanCell("FAN", metrics.fans.count)
+                    fanCell("F1", metrics.fans.firstRPM)
+                    fanCell("F2", metrics.fans.secondRPM)
+                }
+                if hasTrailingColumns { divider }
             }
 
             if settings.showMemoryColumn {
@@ -65,6 +89,15 @@ struct HUDView: View {
                 }
         )
         .fixedSize()
+    }
+
+    private var hasTrailingColumns: Bool {
+        settings.showMemoryColumn || settings.showStorageColumn || settings.showNetworkColumn
+    }
+
+    private func fanCell(_ label: String, _ value: Int?) -> some View {
+        let text = value.map { MetricFormat.pad(String($0), to: 4) } ?? MetricFormat.dash(4)
+        return MetricCell(label: label, value: text, color: value == nil ? missingColor : valueColor)
     }
 
     // MARK: - Dimensions

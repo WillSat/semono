@@ -43,3 +43,23 @@ struct MemoryMonitorTests {
         #expect(snapshot.usedFraction == 0)
     }
 }
+
+struct MemoryRankingTests {
+    @Test func ranksAfterReadingAllEligibleAppsAndOnlyFallsBackWhenNeeded() {
+        var fallback: [Int32] = []
+        let result = MemoryMonitorSampler.topApps(
+            pids: Array(Int32(1)...100),
+            footprint: { $0 == 1 ? nil : UInt64($0) },
+            rss: { fallback.append($0); return 101 }
+        )
+        #expect(fallback == [1])
+        #expect(result.map(\.pid) == [1, 100, 99, 98, 97, 96, 95, 94, 93, 92])
+    }
+
+    @Test func skipsVanishedProcessesAndBreaksTiesByPid() {
+        let result = MemoryMonitorSampler.topApps(
+            pids: [-1, 0, 3, 2, 1], footprint: { $0 == 2 ? nil : 100 }, rss: { _ in nil }
+        )
+        #expect(result.map(\.pid) == [1, 3])
+    }
+}

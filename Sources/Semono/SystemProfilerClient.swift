@@ -24,12 +24,13 @@ enum SystemProfilerError: LocalizedError {
 enum SystemProfilerClient {
     private static let timeout: Duration = .seconds(30)
 
-    static func report(for category: DeviceCategory) async throws -> DeviceReport {
+    @concurrent static func report(for category: DeviceCategory) async throws -> DeviceReport {
+        try Task.checkCancellation()
         let data = try await json(for: category)
-        let fetchedAt = Date()
-        return try await Task.detached(priority: .userInitiated) {
-            try SystemProfilerReportBuilder.build(category: category, json: data, now: fetchedAt)
-        }.value
+        try Task.checkCancellation()
+        let report = try SystemProfilerReportBuilder.build(category: category, json: data, now: Date())
+        try Task.checkCancellation()
+        return report
     }
 
     private static func json(for category: DeviceCategory) async throws -> Data {
@@ -54,59 +55,70 @@ enum SystemProfilerClient {
         }
     }
 
-    private static func run(dataType: String) async throws -> Data {
-        let box = SystemProfilerProcess(dataType: dataType)
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    if Task.isCancelled {
-                        continuation.resume(throwing: CancellationError())
-                        return
-                    }
-                    do {
-                        try box.process.run()
-                        if Task.isCancelled {
-                            box.terminate()
-                        }
-                        let data = box.output.fileHandleForReading.readDataToEndOfFile()
-                        box.process.waitUntilExit()
+    // Keep blocking pipe reads off the cooperative pool. Serializing the
+    // worker also bounds child count while a cancelled child is exiting.
+    private static let worker = DispatchQueue(label: "com.semono.app.profiler", qos: .userInitiated)
 
-                        if Task.isCancelled {
-                            continuation.resume(throwing: CancellationError())
-                        } else if box.process.terminationStatus == 0 {
-                            continuation.resume(returning: data)
-                        } else {
-                            continuation.resume(throwing: SystemProfilerError.failed(box.process.terminationStatus))
-                        }
-                    } catch {
-                        continuation.resume(throwing: SystemProfilerError.launchFailed(error.localizedDescription))
-                    }
+    static func run(
+        dataType: String,
+        executable: URL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
+    ) async throws -> Data {
+        try Task.checkCancellation()
+        let box = SystemProfilerProcess(dataType: dataType, executable: executable)
+        return try await withTaskCancellationHandler {
+            let data: Data = try await withCheckedThrowingContinuation { continuation in
+                worker.async {
+                    continuation.resume(with: Result { try box.read() })
                 }
             }
+            try Task.checkCancellation()
+            return data
         } onCancel: {
-            box.terminate()
+            box.cancel()
         }
     }
 }
 
-/// `Process` and `Pipe` are reference types shared with a background queue and
-/// the cancellation handler. The box keeps that sharing explicit; only
-/// `terminate` touches the process from outside the worker queue, and
-/// `Process.terminate()` is safe to call repeatedly.
+/// GCD workers don't inherit Task cancellation. Record it even before run()
+/// returns, without making the cancelling thread wait for process launch.
 private final class SystemProfilerProcess: @unchecked Sendable {
-    let process = Process()
-    let output = Pipe()
+    private let process = Process()
+    private let output = Pipe()
+    private let lock = NSLock()
+    private var cancelled = false
+    private var started = false
 
-    init(dataType: String) {
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
+    init(dataType: String, executable: URL) {
+        process.executableURL = executable
         process.arguments = ["-json", dataType]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
     }
 
-    func terminate() {
-        if process.isRunning {
-            process.terminate()
+    func read() throws -> Data {
+        guard !lock.withLock({ cancelled }) else { throw CancellationError() }
+        do {
+            try process.run()
+        } catch {
+            throw SystemProfilerError.launchFailed(error.localizedDescription)
+        }
+        lock.withLock {
+            started = true
+            if cancelled, process.isRunning { process.terminate() }
+        }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard !lock.withLock({ cancelled }) else { throw CancellationError() }
+        guard process.terminationStatus == 0 else {
+            throw SystemProfilerError.failed(process.terminationStatus)
+        }
+        return data
+    }
+
+    func cancel() {
+        lock.withLock {
+            cancelled = true
+            if started, process.isRunning { process.terminate() }
         }
     }
 }

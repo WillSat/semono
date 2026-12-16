@@ -47,7 +47,7 @@ enum MetricFormat {
         pad("\u{2014}", to: width)
     }
 
-    private static func pad(_ s: String, to width: Int) -> String {
+    static func pad(_ s: String, to width: Int) -> String {
         if s.count >= width { return s }
         return String(repeating: " ", count: width - s.count) + s
     }

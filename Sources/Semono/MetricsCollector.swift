@@ -1,201 +1,6 @@
 import Foundation
 import Darwin
 import Dispatch
-import SystemConfiguration
-import CoreWLAN
-import Network
-import os
-
-@MainActor
-final class MetricsCollector: ObservableObject {
-    // A nil value means "not available / not measured yet". The UI renders it
-    // as a dash; it is never coerced to a plausible-looking zero.
-    @Published var gpuUsage: Double?
-    @Published var cpuUsage: Double?
-    @Published var memoryUsage: Double?
-    @Published var powerUsage: Double?
-    @Published var downloadSpeed: Double?
-    @Published var uploadSpeed: Double?
-    @Published var networkType: String?
-    @Published var wifiRSSI: Int?
-    @Published var memoryPressureLevel: Int?
-    @Published var swapBytes: UInt64?
-    @Published var swapRatio: Double?
-    @Published var diskReadSpeed: Double?
-    @Published var diskWriteSpeed: Double?
-    @Published var thermalState: Int?
-
-    init() {}
-
-    private var updateTask: Task<Void, Never>?
-    /// Cancels the current wait between ticks so a scope change is picked up at
-    /// once instead of up to a refresh interval later.
-    private var tickSleep: Task<Void, Never>?
-    /// What the loop is allowed to read right now; see `SamplingScope`.
-    private var scope: SamplingScope = .full
-    /// Set by sleep/wake/manual reset; consumed by the sampling loop before the
-    /// next tick so a long suspension is not averaged into one throughput read.
-    private var resetBaselinesNextTick = false
-    /// Set by NWPathMonitor when the interface path changes; forces the next
-    /// tick to re-resolve the primary service before reading counters.
-    private var networkRefreshNextTick = false
-    private let pathMonitor = NWPathMonitor()
-    /// True while nothing visible asks for data; the loop then waits for a
-    /// demand change instead of waking on the refresh interval.
-    private var idle = false
-
-    /// Runs one sampling loop for the lifetime of the app. The scope is read
-    /// afresh every tick, so the loop is never torn down and rebuilt when the
-    /// HUD sleeps or wakes — a rebuild would reset the rate baselines and the
-    /// slow-moving sensor caches along with it.
-    func start() {
-        pathMonitor.pathUpdateHandler = { [weak self] _ in
-            Task { @MainActor in
-                self?.networkRefreshNextTick = true
-            }
-        }
-        pathMonitor.start(queue: DispatchQueue(label: "com.semono.app.network-path", qos: .utility))
-
-        updateTask = Task { [weak self] in
-            var sampler = Sampler()
-            var lastScope: SamplingScope?
-            var lastDemand: SamplingDemand?
-            while !Task.isCancelled {
-                guard let self else { return }
-                let scope = self.scope
-                let demand = SamplingDemand.current()
-                // Rates are deltas between consecutive reads. Across a sleep,
-                // a Space change, a settings change, or a HUD wake they would
-                // span a different measurement window, so the first tick
-                // back re-baselines rather than averaging over the gap.
-                if let lastScope, lastScope != scope {
-                    sampler.resetRateBaselines()
-                }
-                if let lastDemand, lastDemand != demand {
-                    sampler.resetRateBaselines()
-                }
-                if self.resetBaselinesNextTick {
-                    sampler.resetRateBaselines()
-                    self.resetBaselinesNextTick = false
-                }
-                if self.networkRefreshNextTick {
-                    sampler.invalidateConnectionCache()
-                    self.networkRefreshNextTick = false
-                }
-                lastScope = scope
-                lastDemand = demand
-
-                let flags = Sampler.Flags.forTick(scope: scope, demand: demand)
-                if flags.isEmpty {
-                    // Nothing on screen consumes a metric: no sensor is read,
-                    // no helper is queried, and the loop parks until a
-                    // visibility or settings change wakes it. Clearing the
-                    // published values means a later wake starts from dashes
-                    // instead of showing a stale reading while it resamples.
-                    if !self.idle {
-                        sampler.resetRateBaselines()
-                        self.apply(Sampler.Sample())
-                        self.idle = true
-                    }
-                    await self.waitForDemandChange()
-                    continue
-                }
-                self.idle = false
-
-                let sample = await sampler.sampleOnce(flags: flags)
-                self.apply(sample)
-                await self.waitForNextTick()
-            }
-        }
-    }
-
-    func stop() {
-        tickSleep?.cancel()
-        tickSleep = nil
-        updateTask?.cancel()
-        updateTask = nil
-        pathMonitor.cancel()
-        StatsHelper.shared.shutdown()
-    }
-
-    /// Puts the loop to sleep or wakes it. Driven purely by what the user can
-    /// see: the HUD, the menu bar icon, or neither.
-    func setScope(_ scope: SamplingScope) {
-        guard scope != self.scope else { return }
-        self.scope = scope
-        tickSleep?.cancel()
-    }
-
-    /// Re-evaluates demand immediately after a settings write instead of
-    /// waiting for the next tick. Does not sample by itself.
-    func wake() {
-        tickSleep?.cancel()
-    }
-
-    /// Drops the rate baselines before the next tick. Called by the AppDelegate
-    /// after system wake, and available for tests/future clock-change hooks.
-    func resetRateBaselinesSoon() {
-        resetBaselinesNextTick = true
-        tickSleep?.cancel()
-    }
-
-    /// Sleeps out one refresh interval, cut short when the scope changes so a
-    /// HUD coming back on screen is repainted immediately instead of showing
-    /// what it last saw until the next scheduled tick.
-    private func waitForNextTick() async {
-        let interval = SettingsStore.shared.effectiveRefreshInterval
-        // Tolerance lets the kernel coalesce this wakeup with other system
-        // timers instead of the process waking alone on every tick; the HUD
-        // needs no tick-level precision.
-        let tick = Task {
-            do {
-                try await Task.sleep(
-                    for: .seconds(interval),
-                    tolerance: .seconds(min(interval * 0.2, 1.0))
-                )
-            } catch {
-                // Cancelled because the scope changed: sample again right away.
-            }
-        }
-        tickSleep = tick
-        await tick.value
-        tickSleep = nil
-    }
-
-    /// Parks the loop while no visible surface asks for a metric. A one-hour
-    /// sleep is just a parking spot: any scope or demand change cancels it.
-    private func waitForDemandChange() async {
-        let wait = Task {
-            do {
-                try await Task.sleep(for: .seconds(3600))
-            } catch {
-                // Cancelled because a visible surface (or a setting) changed.
-            }
-        }
-        tickSleep = wait
-        await wait.value
-        tickSleep = nil
-    }
-
-    /// Publishes a sample. @Published fires only on actual value changes so
-    /// the HUD does not re-render when the metrics are static.
-    private func apply(_ s: Sampler.Sample) {
-        if gpuUsage != s.gpuUsage { gpuUsage = s.gpuUsage }
-        if cpuUsage != s.cpuUsage { cpuUsage = s.cpuUsage }
-        if memoryUsage != s.memoryUsage { memoryUsage = s.memoryUsage }
-        if powerUsage != s.powerUsage { powerUsage = s.powerUsage }
-        if downloadSpeed != s.downloadSpeed { downloadSpeed = s.downloadSpeed }
-        if uploadSpeed != s.uploadSpeed { uploadSpeed = s.uploadSpeed }
-        if networkType != s.networkType { networkType = s.networkType }
-        if wifiRSSI != s.wifiRSSI { wifiRSSI = s.wifiRSSI }
-        if memoryPressureLevel != s.memoryPressureLevel { memoryPressureLevel = s.memoryPressureLevel }
-        if swapBytes != s.swapBytes { swapBytes = s.swapBytes }
-        if swapRatio != s.swapRatio { swapRatio = s.swapRatio }
-        if diskReadSpeed != s.diskReadSpeed { diskReadSpeed = s.diskReadSpeed }
-        if diskWriteSpeed != s.diskWriteSpeed { diskWriteSpeed = s.diskWriteSpeed }
-        if thermalState != s.thermalState { thermalState = s.thermalState }
-    }
-}
 
 // MARK: - Sampling scope
 
@@ -204,7 +9,7 @@ final class MetricsCollector: ObservableObject {
 /// This is the intersection of the two visible surfaces: the HUD columns are
 /// only worth reading while the HUD is displayed, and the menu bar metric only
 /// while the status item itself is on screen. When neither is visible the
-/// scope is `.none` and the loop parks without reading a single sensor.
+/// scope is `.none`. The coordinator adds demand from the open temperature tool.
 enum SamplingScope: Equatable {
     /// HUD and menu bar are both on screen.
     case full
@@ -212,7 +17,7 @@ enum SamplingScope: Equatable {
     case hudOnly
     /// HUD is hidden, but the menu bar is visible.
     case statusBarOnly
-    /// Neither surface is visible: no sampling at all.
+    /// Neither the HUD nor menu bar is visible.
     case none
 
     var showsHUD: Bool {
@@ -235,9 +40,11 @@ enum SamplingScope: Equatable {
 }
 
 /// What the UI currently asks to see, independent of whether the HUD is asleep.
-/// Read from the settings at the top of every tick, or built by hand in tests.
+/// Resolved when settings or surface visibility changes.
 struct SamplingDemand: Equatable {
     var computeColumn = true
+    var temperatureColumn = true
+    var fanColumn = false
     var memoryColumn = true
     var storageColumn = true
     var networkColumn = true
@@ -248,6 +55,8 @@ struct SamplingDemand: Equatable {
         let s = SettingsStore.shared
         return SamplingDemand(
             computeColumn: s.showComputeColumn,
+            temperatureColumn: s.showTemperatureColumn,
+            fanColumn: s.showFanColumn,
             memoryColumn: s.showMemoryColumn,
             storageColumn: s.showStorageColumn,
             networkColumn: s.showNetworkColumn,
@@ -265,15 +74,35 @@ struct Sampler: Sendable {
     struct Flags: Sendable, Equatable {
         var collectGPU: Bool
         var collectCPU: Bool
-        var collectMemory: Bool
+        var collectUsage: Bool
+        var collectPressure: Bool
+        var collectSwap: Bool
+        var collectMemory: Bool { collectUsage || collectPressure || collectSwap }
         var collectPower: Bool
         var collectStorage: Bool
         var collectNetwork: Bool
         var collectThermal: Bool
+        var collectFans: Bool
+
+        var temperature: TemperatureDemand?
+        var needsHelper: Bool { collectFans || temperature != nil || helperCommand != nil }
+
+        var helperCommand: String? {
+            switch (collectGPU, collectPower, collectStorage) {
+            case (true, true, true): "all"
+            case (true, true, false): "gpu+power"
+            case (true, false, true): "gpu+disk"
+            case (false, true, true): "power+disk"
+            case (true, false, false): "gpu"
+            case (false, true, false): "power"
+            case (false, false, true): "disk"
+            case (false, false, false): nil
+            }
+        }
 
         var isEmpty: Bool {
             !collectGPU && !collectCPU && !collectMemory && !collectPower
-                && !collectStorage && !collectNetwork && !collectThermal
+                && !collectStorage && !collectNetwork && !collectThermal && !collectFans && temperature == nil
         }
 
         /// One tick's work. Every flag is justified by something actually on
@@ -286,13 +115,15 @@ struct Sampler: Sendable {
             return Flags(
                 collectGPU: (columns && demand.computeColumn) || bar == .gpu,
                 collectCPU: (columns && demand.computeColumn) || bar == .cpu,
-                collectMemory: (columns && demand.memoryColumn)
-                    || bar == .memory
-                    || bar == .pressure,
+                collectUsage: (columns && demand.memoryColumn) || bar == .memory,
+                collectPressure: (columns && demand.memoryColumn) || bar == .pressure,
+                collectSwap: columns && demand.memoryColumn,
                 collectPower: (columns && demand.computeColumn) || bar == .pwr,
                 collectStorage: columns && demand.storageColumn,
                 collectNetwork: (columns && demand.networkColumn) || bar == .network,
-                collectThermal: columns && demand.storageColumn
+                collectThermal: columns && demand.storageColumn,
+                collectFans: columns && demand.fanColumn,
+                temperature: columns && demand.temperatureColumn ? .all : TemperatureDemand(metric: bar)
             )
         }
     }
@@ -312,6 +143,8 @@ struct Sampler: Sendable {
         var diskReadSpeed: Double?
         var diskWriteSpeed: Double?
         var thermalState: Int?
+        var temperatures = TemperatureReadings()
+        var fans = FanReadings()
     }
 
     // Slow-moving readings are cached and refreshed on longer intervals. All
@@ -334,26 +167,21 @@ struct Sampler: Sendable {
     private var cachedRSSI: Int?
     private var cachedInterfaceName: String?
     private var swapCacheTime: UInt64 = 0
-    private var cachedSwap: (Int?, UInt64?, Double?) = (nil, nil, nil)
-    private var warnedPressureSysctl = false
-    private static let logger = Logger(subsystem: "com.semono.app", category: "sampler")
+    private var cachedSwap: (UInt64?, Double?) = (nil, nil)
+    private var pressureCacheTime: UInt64 = 0
+    private var cachedPressure: Int?
+    private var fanCacheTime: UInt64 = 0
+    private var cachedFans = FanReadings()
 
-    /// Drops the counters that throughput and CPU percentages are measured
-    /// against, so the next sample re-baselines them instead of dividing a long
-    /// silence by one short interval. Cache timestamps are cleared too: after a
-    /// wake, the connection/swap readings may have changed while the process
-    /// was suspended.
-    mutating func resetRateBaselines() {
-        prevCPULoad = nil
-        hasPrevNet = false
-        prevNetInterface = nil
-        hasPrevDisk = false
-        connCacheTime = 0
-        cachedConnType = nil
-        cachedRSSI = nil
-        cachedInterfaceName = nil
-        swapCacheTime = 0
-        cachedSwap = (nil, nil, nil)
+    /// Discard only interrupted measurements. A continuously visible CPU
+    /// or network readout should not flash a dash when another column changes.
+    mutating func retainBaselines(for flags: Flags) {
+        if !flags.collectCPU { prevCPULoad = nil }
+        if !flags.collectStorage { hasPrevDisk = false }
+        if !flags.collectNetwork { invalidateConnectionCache() }
+        if !flags.collectSwap { swapCacheTime = 0 }
+        if !flags.collectPressure { pressureCacheTime = 0 }
+        if !flags.collectFans { fanCacheTime = 0 }
     }
 
     /// Forces the next network sample to re-resolve the primary interface
@@ -368,46 +196,59 @@ struct Sampler: Sendable {
         prevNetInterface = nil
     }
 
-    mutating func sampleOnce(flags: Flags) async -> Sample {
+    @concurrent mutating func sampleOnce(flags: Flags) async -> Sample {
         var s = Sample()
         let now = Self.monotonicNow()
 
-        let wantsGPU = flags.collectGPU
-        let wantsPower = flags.collectPower
-        let wantsDisk = flags.collectStorage
-        // When two or more helper-backed metrics are live, a single "all"
-        // request serves them in one pipe round-trip and one IOKit pass.
-        // A lone metric keeps its dedicated query; the resident helper makes
-        // per-tick reads cheap, so power/disk are never staggered.
-        if (wantsGPU ? 1 : 0) + (wantsPower ? 1 : 0) + (wantsDisk ? 1 : 0) >= 2 {
-            let (gpu, power, disk) = await Self.readAll()
-            if wantsGPU { s.gpuUsage = gpu }
-            if wantsPower { s.powerUsage = power }
-            if wantsDisk {
-                (s.diskReadSpeed, s.diskWriteSpeed) = readDisk(disk, now: now)
-            }
-        } else {
-            if wantsGPU {
-                s.gpuUsage = await Self.readGPU()
-            }
-            if wantsPower {
-                s.powerUsage = await Self.readPower()
-            }
-            if wantsDisk {
-                (s.diskReadSpeed, s.diskWriteSpeed) = readDisk(await Self.readDiskBytes(), now: now)
+        if let command = flags.helperCommand {
+            switch command {
+            case "gpu": s.gpuUsage = await Self.readGPU()
+            case "power": s.powerUsage = await Self.readPower()
+            case "disk":
+                let bytes = await Self.readDiskBytes()
+                (s.diskReadSpeed, s.diskWriteSpeed) = readDisk(bytes, now: Self.monotonicNow())
+            default:
+                let (gpu, power, disk) = await Self.readCombined(command)
+                if flags.collectGPU { s.gpuUsage = gpu }
+                if flags.collectPower { s.powerUsage = power }
+                if flags.collectStorage {
+                    (s.diskReadSpeed, s.diskWriteSpeed) = readDisk(disk, now: Self.monotonicNow())
+                }
             }
         }
-        if flags.collectCPU {
-            s.cpuUsage = readCPU()
+        guard !Task.isCancelled else { return Sample() }
+        if let temperature = flags.temperature {
+            s.temperatures = TemperatureReadings(await StatsHelper.shared.query(temperature.rawValue))
+            guard !Task.isCancelled else { return Sample() }
         }
-
-        if flags.collectMemory {
-            s.memoryUsage = Self.readMemory()
+        if flags.collectFans {
+            if Self.intervalElapsed(now: now, since: fanCacheTime, interval: 2_000_000_000) {
+                cachedFans = FanReadings(await StatsHelper.shared.query("fans"))
+                guard !Task.isCancelled else { return Sample() }
+                fanCacheTime = now
+            }
+            s.fans = cachedFans
+        }
+        if flags.collectCPU { s.cpuUsage = readCPU() }
+        if flags.collectUsage { s.memoryUsage = MemoryReader.read()?.fraction }
+        if flags.collectPressure {
+            if Self.intervalElapsed(now: now, since: pressureCacheTime, interval: Self.swapCacheInterval) {
+                cachedPressure = MemoryReader.pressure()
+                pressureCacheTime = now
+            }
+            s.memoryPressureLevel = cachedPressure
+        }
+        if flags.collectSwap {
             if Self.intervalElapsed(now: now, since: swapCacheTime, interval: Self.swapCacheInterval) {
-                cachedSwap = readSwapAndPressure()
+                if let swap = MemoryReader.swap() {
+                    let ratio = swap.total > 0 ? min(1, Double(swap.used) / Double(swap.total)) : 0
+                    cachedSwap = (swap.used, ratio)
+                } else {
+                    cachedSwap = (nil, nil)
+                }
                 swapCacheTime = now
             }
-            (s.memoryPressureLevel, s.swapBytes, s.swapRatio) = cachedSwap
+            (s.swapBytes, s.swapRatio) = cachedSwap
         }
 
         if flags.collectThermal {
@@ -419,18 +260,16 @@ struct Sampler: Sendable {
             // read the default "en0" baseline first and only then discovered
             // the real primary interface, so the second tick diffed counters
             // across two different interfaces.
-            if connCacheTime == 0
-                || !hasPrevNet
-                || cachedInterfaceName == nil
+            if !hasPrevNet && cachedInterfaceName != nil
                 || Self.intervalElapsed(now: now, since: connCacheTime, interval: Self.connCacheInterval)
             {
-                let info = Self.readConnectionInfo()
+                let info = HardwareConnection.read()
                 cachedConnType = info.type
                 cachedRSSI = info.rssi
                 cachedInterfaceName = info.interface
                 connCacheTime = now
             }
-            (s.downloadSpeed, s.uploadSpeed) = readNetwork(now: now)
+            (s.downloadSpeed, s.uploadSpeed) = readNetwork(now: Self.monotonicNow())
             s.networkType = cachedConnType
             s.wifiRSSI = cachedRSSI
         }
@@ -445,13 +284,9 @@ struct Sampler: Sendable {
         var cpuInfo: processor_info_array_t!
         var numCpuInfo: mach_msg_type_number_t = 0
 
-        let result = host_processor_info(
-            mach_host_self(),
-            PROCESSOR_CPU_LOAD_INFO,
-            &numCPUs,
-            &cpuInfo,
-            &numCpuInfo
-        )
+        let result = withHostPort { host in
+            host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &numCPUs, &cpuInfo, &numCpuInfo)
+        }
         guard result == KERN_SUCCESS, cpuInfo != nil else {
             prevCPULoad = nil
             return nil
@@ -486,67 +321,6 @@ struct Sampler: Sendable {
         return aggregate
     }
 
-    // MARK: - Memory
-
-    private static let pageSize = Double(sysconf(Int32(_SC_PAGESIZE)))
-    private static let totalMemory: Double = Double(readPhysicalMemory())
-
-    private static func readMemory() -> Double? {
-        var info = vm_statistics64()
-        var count = mach_msg_type_number_t(
-            MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size
-        )
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
-            }
-        }
-        guard result == KERN_SUCCESS else { return nil }
-
-        // Approximates Activity Monitor's "App + Wired + Compressed": app
-        // pages are the internal (non-file-backed) pages minus the purgeable
-        // ones, instead of the whole active set which over-counts reclaimable
-        // file cache pages.
-        let app        = (Double(info.internal_page_count) - Double(info.purgeable_count)) * Self.pageSize
-        let wired      = Double(info.wire_count) * Self.pageSize
-        let compressed = Double(info.compressor_page_count) * Self.pageSize
-        let used = max(0, app) + wired + compressed
-
-        guard Self.totalMemory > 0 else { return nil }
-        return min(1.0, used / Self.totalMemory)
-    }
-
-    // MARK: - Memory Pressure + Swap
-
-    private mutating func readSwapAndPressure() -> (pressure: Int?, swapBytes: UInt64?, swapRatio: Double?) {
-        var level: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        let pressure: Int?
-        if sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 {
-            pressure = MemoryPressure.level(fromRaw: Int(level))
-        } else {
-            pressure = nil
-            if !warnedPressureSysctl {
-                warnedPressureSysctl = true
-                Self.logger.error("kern.memorystatus_vm_pressure_level read failed; pressure will read unavailable")
-            }
-        }
-
-        var swapSize = 0
-        sysctlbyname("vm.swapusage", nil, &swapSize, nil, 0)
-        guard swapSize > 0 else { return (pressure, nil, nil) }
-
-        var buf = [CChar](repeating: 0, count: swapSize)
-        var outSize = swapSize
-        guard sysctlbyname("vm.swapusage", &buf, &outSize, nil, 0) == 0, outSize > 0 else {
-            return (pressure, nil, nil)
-        }
-
-        let (totalBytes, usedBytes) = SwapParser.usage(from: buf, size: outSize)
-        let ratio: Double? = totalBytes > 0 ? min(1.0, Double(usedBytes) / Double(totalBytes)) : 0
-        return (pressure, usedBytes, ratio)
-    }
-
     // MARK: - Thermal
 
     private static func readThermalState() -> Int {
@@ -561,21 +335,17 @@ struct Sampler: Sendable {
         return min(1.0, max(0, percent / 100.0))
     }
 
-    /// One "all" request to the resident helper returns GPU percent,
-    /// milliwatts, and the read/write byte counters on a single line, so
-    /// the pipe round-trip and IOKit pass happen once per tick instead of
-    /// one round-trip per metric. Each field can independently be `na`.
-    private static func readAll() async -> (gpu: Double?, power: Double?, disk: (UInt64, UInt64)?) {
-        let raw = await StatsHelper.shared.query("all")
+    /// All combined requests share a four-field response and one round trip.
+    private static func readCombined(_ command: String) async -> (gpu: Double?, power: Double?, disk: (UInt64, UInt64)?) {
+        let raw = await StatsHelper.shared.query(command)
         guard let fields = HelperProtocol.fields(raw, count: 4) else {
             return (nil, nil, nil)
         }
         let gpu = HelperProtocol.double(fields[0]).map { min(1.0, max(0, $0 / 100.0)) }
         let power = HelperProtocol.double(fields[1]).map { max(0, $0 / 1000.0) }
-        let read = HelperProtocol.uint64(fields[2])
-        let write = HelperProtocol.uint64(fields[3])
-        let disk: (UInt64, UInt64)? = (read != nil && write != nil) ? (read!, write!) : nil
-        return (gpu, power, disk)
+        guard let read = HelperProtocol.uint64(fields[2]),
+              let write = HelperProtocol.uint64(fields[3]) else { return (gpu, power, nil) }
+        return (gpu, power, (read, write))
     }
 
     // MARK: - Power
@@ -660,68 +430,6 @@ struct Sampler: Sendable {
 
         prevNetRx = counters.receivedBytes; prevNetTx = counters.sentBytes; prevNetTime = now
         return (down, up)
-    }
-
-    // MARK: - Connection type + RSSI + primary interface
-
-    /// Resolves the connection kind and the interface the routing stack
-    /// actually uses (PrimaryInterface), so byte counters and the label
-    /// always refer to the same interface. VPN and tethering services carry
-    /// no Hardware key, so they are classified by their Type / name.
-    private static func readConnectionInfo() -> (type: String?, rssi: Int?, interface: String?) {
-        guard let store = SCDynamicStoreCreate(nil, "Semono" as CFString, nil, nil) else {
-            return (nil, nil, nil)
-        }
-        // Prefer IPv4, but an IPv6-only network still has a primary service
-        // and interface; falling straight through to "Offline" would hide a
-        // working network and its counters.
-        let ipv4 = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString) as? [String: Any]
-        let ipv6 = ipv4 == nil
-            ? SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv6" as CFString) as? [String: Any]
-            : nil
-        guard let global = ipv4 ?? ipv6,
-              let primaryID = global["PrimaryService"] as? String,
-              let primaryInterface = global["PrimaryInterface"] as? String,
-              !primaryInterface.isEmpty
-        else {
-            return ("Offline", nil, nil)
-        }
-
-        let svc = SCDynamicStoreCopyValue(store, "Setup:/Network/Service/\(primaryID)/Interface" as CFString) as? [String: Any]
-        let hardware = svc?["Hardware"] as? String ?? ""
-        let type = svc?["Type"] as? String ?? ""
-        let userDefinedName = (svc?["UserDefinedName"] as? String) ?? ""
-        let device = (svc?["DeviceName"] as? String) ?? primaryInterface
-
-        if hardware == "AirPort" {
-            let rawRSSI = CWWiFiClient.shared().interface()?.rssiValue()
-            let rssi = (rawRSSI ?? 0) == 0 ? nil : rawRSSI
-            return ("WiFi", rssi, device)
-        }
-        // iPhone tethering (USB / Bluetooth PAN) reports as an Ethernet-
-        // style service; label it as its own kind instead of "Eth".
-        if userDefinedName.range(of: "iPhone", options: .caseInsensitive) != nil {
-            return ("iPhone", nil, device)
-        }
-        // VPN services (TUN-mode proxies etc.) carry Type == "VPN" and no
-        // Hardware key; previously they matched nothing and showed "---".
-        if type == "VPN" {
-            return ("VPN", nil, device)
-        }
-        return ("Eth", nil, device)
-    }
-
-    // MARK: - Hardware Info (collected once)
-
-    private static func readPhysicalMemory() -> UInt64 {
-        var mem: UInt64 = 0
-        var size = MemoryLayout<UInt64>.size
-        if sysctlbyname("hw.memsize", &mem, &size, nil, 0) != 0 {
-            // Runs once (static `totalMemory`); a failure would otherwise
-            // silently pin the memory percentage at 0.
-            logger.error("hw.memsize read failed; memory percentage will read unavailable")
-        }
-        return mem
     }
 
     // MARK: - Shared helpers

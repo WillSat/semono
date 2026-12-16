@@ -15,7 +15,10 @@ only real hardware and Spaces can exercise.
 
 ## Network
 
-- Wi-Fi, Ethernet, iPhone USB/Bluetooth tethering, VPN (`utun`), offline.
+- Check Wi-Fi (including RSSI), Ethernet, iPhone USB/Bluetooth tethering
+  and offline. Enable a VPN over each physical link. The HUD and menu bar
+  should retain the physical label and use the same interface for rates.
+  A tunnel without an identifiable hardware route should show dashes.
 - Switch interfaces while the HUD is visible; the first tick after a switch
   must be a dash/zero and never a spike.
 - 1 GbE and 10 GbE (or as close as available). Leave a large transfer running
@@ -52,8 +55,20 @@ only real hardware and Spaces can exercise.
 
 - HUD hidden, menu bar metric CPU: only CPU is read. GPU/disk stay dashes and
   no `stats_helper` read is issued.
-- HUD hidden, menu bar metric icon-only: no `stats_helper` process, app CPU
-  near zero, and no metric changes. This is the fully paused state.
+- Hide the HUD with an icon-only menu bar. Sampling stops immediately and
+  `stats_helper` exits after a two-second grace period. A shorter hide
+  should reuse the same child. Reveal the HUD and verify readings resume.
+- Change the refresh interval from 100 seconds to 1 second while sampling.
+  The change should take effect immediately. Changing a different column
+  should preserve continuous CPU, network and disk measurements.
+- With the default HUD columns, the helper receives `temp` and `gpu+power` and leaves
+  both disk fields unavailable. Enable storage to switch to `all`.
+- With the HUD visible and the menu bar metric covered by a HUD column,
+  verify that there is no periodic menu bar window-list scan. Repeat with
+  an icon-only menu bar and the HUD hidden.
+- Enable both corner masks and Hide When Near. Check both hide and restore
+  distances, click-through behavior, stationary pointer after moving the HUD,
+  and recovery after switching Spaces.
 - HUD visible, menu bar hidden by a full-screen Space (Show in fullscreen on):
   the HUD columns keep refreshing; the status bar metric does not.
 - Show in fullscreen off, inside a full-screen Space, HUD hidden:
@@ -62,6 +77,9 @@ only real hardware and Spaces can exercise.
   - menu bar itself hidden: nothing is sampled.
 - Toggle Show HUD from the menu bar; the checkmark, window visibility, and
   sampling scope must all change together, and the state must survive relaunch.
+- Hover each status menu item in light and dark appearances. Icons should
+  follow the highlighted text color and return to normal on mouse exit.
+  In icon-only mode, check that the chart has a lower-left origin.
 - Menu bar metrics: CPU/GPU/PWR/MEM, PRS (#N/#W/#C), NET (connection type,
   Wi-Fi RSSI, down/up speed), and icon-only. The network item is allowed to be
   wider than the other readouts.
@@ -106,6 +124,35 @@ only real hardware and Spaces can exercise.
   primary system language defaults to English. A legacy stored "zh" resolves
   to Simplified Chinese and a legacy "lzh" resolves to Traditional Chinese.
 
+- Switch repeatedly between Applications, Fonts and Hardware, then close the
+  window. At most one profiler should run, and closing should cancel it.
+- Type a query, change languages, refresh, and clear the query. Verify that
+  the count and rows always refer to the same report and query.
+
+## Fan column and refresh presets
+
+- Verify 2 seconds on a fresh install and on migration from 4, 5 or 10 seconds.
+  Preserve 1 and 3 second presets and existing custom intervals.
+- With Fans off, there should be no fan requests. Enable the column and
+  check the fan count and the first two speeds on single- and dual-fan Macs.
+  Distinguish a stopped fan (0 RPM) from a missing reading (dash).
+
+## Temperature Monitor
+
+- Check the default CPU/GPU/BAT column and its independent toggle. Keep THM
+  separate. On desktops, BAT must remain a dash.
+- Hide the HUD and close Tools. Each menu temperature should request only its
+  own sensor group. Icon mode should let the helper exit.
+- Open Tools → Temperature Monitor with the HUD hidden. Check three-second
+  updates, sensor averages, 1/5/15 minute ranges, and gaps after sleep.
+  Switch tools and close the window to verify the original sampling resumes.
+
+## Memory Monitor
+
+- With multiple GUI apps and many background tasks, verify the top ten
+  regular apps are ranked by physical footprint, with RSS as a fallback.
+  No `ps` subprocess should run. Close Tools and verify refreshes stop.
+
 ## Release
 
 - Clean worktree, tag `vX.Y.Z`, `./build.sh release`.
@@ -118,5 +165,8 @@ only real hardware and Spaces can exercise.
 
 - 24 h and, ideally, 30 days of uptime with the HUD visible.
 - Simulated CPU counters near `UInt32.max` (covered by `CPUUsageTests`).
+- Use Instruments or a local `mach_port_get_refs` probe to verify that 100
+  consecutive disk reads do not increase the send-right count of any
+  `IOBlockStorageDriver`. Check the host port in the main process as well.
 - Repeated settings open/close, Space switching, helper restarts, and display
   hot-plug; check `leaks`/Instruments for growth.

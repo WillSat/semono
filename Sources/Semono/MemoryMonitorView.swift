@@ -8,10 +8,9 @@ struct MemoryMonitorView: View {
     @ObservedObject private var locale = LocaleManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var store = MemoryMonitorStore()
-    @AppStorage("memoryMonitorRefreshInterval") private var refreshInterval = 3
+    @AppStorage("memoryMonitorRefreshInterval") private var refreshInterval = SettingsStore.Defaults.refreshInterval
 
     private static let legacyRefreshIntervalKey = "memoryDetailRefreshInterval"
-    private let refreshOptions = [1, 2, 3, 5, 10]
 
     private func t(_ key: String) -> String { locale.localized(key) }
 
@@ -29,6 +28,9 @@ struct MemoryMonitorView: View {
         }
         .onAppear {
             migrateLegacyRefreshInterval()
+            if !SettingsStore.refreshOptions.contains(refreshInterval) {
+                refreshInterval = SettingsStore.Defaults.refreshInterval
+            }
             store.start(interval: TimeInterval(refreshInterval))
         }
         .onDisappear { store.stop() }
@@ -53,7 +55,7 @@ struct MemoryMonitorView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Picker("", selection: $refreshInterval) {
-                ForEach(refreshOptions, id: \.self) { seconds in
+                ForEach(SettingsStore.refreshOptions, id: \.self) { seconds in
                     Text("\(seconds)\(locale.localized("s"))").tag(seconds)
                 }
             }

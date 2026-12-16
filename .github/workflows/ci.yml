@@ -34,4 +34,30 @@ jobs:
           plutil -lint .build/Semono.app/Contents/Info.plist
           codesign --verify --deep --strict .build/Semono.app
           test -x .build/Semono.app/Contents/MacOS/stats_helper
-          printf '1 hello\n' | .build/Semono.app/Contents/MacOS/stats_helper
+          printf '1 hello\n2 gpu+power\n3 gpu+disk\n4 power+disk\n' |
+            .build/Semono.app/Contents/MacOS/stats_helper |
+            awk '
+              $1 != NR || $3 != 2 { exit 1 }
+              NR == 1 && ($2 != "hello" || NF != 3) { exit 1 }
+              NR > 1 && NF != 7 { exit 1 }
+              NR == 2 && ($2 != "gpu+power" || $6 != "na" || $7 != "na") { exit 1 }
+              NR == 3 && ($2 != "gpu+disk" || $5 != "na") { exit 1 }
+              NR == 4 && ($2 != "power+disk" || $4 != "na") { exit 1 }
+              END { if (NR != 4) exit 1 }
+            '
+          printf '1 temp\n2 temp-cpu\n3 temp-gpu\n4 temp-bat\n' |
+            .build/Semono.app/Contents/MacOS/stats_helper |
+            awk '
+              BEGIN { split("temp temp-cpu temp-gpu temp-bat", commands) }
+              $1 != NR || $2 != commands[NR] || $3 != 2 || NF < 4 { exit 1 }
+              NF == 4 && $4 == "na" { next }
+              {
+                for (i = 4; i <= NF; i++) {
+                  if ($i !~ /^(T[peg][[:alnum:]][[:alnum:]]|BAT)=[0-9.]+$/) exit 1
+                  if (NR == 2 && $i !~ /^T[pe]/) exit 1
+                  if (NR == 3 && $i !~ /^Tg/) exit 1
+                  if (NR == 4 && $i !~ /^BAT=/) exit 1
+                }
+              }
+              END { if (NR != 4) exit 1 }
+            '

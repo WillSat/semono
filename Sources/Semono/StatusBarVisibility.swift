@@ -16,14 +16,13 @@ enum StatusBarVisibility {
         windowExists: Bool,
         windowVisible: Bool,
         windowOcclusionVisible: Bool,
-        menuBarOnScreen: Bool
+        menuBarOnScreen: @autoclosure () -> Bool
     ) -> Bool {
         guard itemVisible else { return false }
-        guard menuBarOnScreen else { return false }
         if windowExists {
             guard windowVisible, windowOcclusionVisible else { return false }
         }
-        return true
+        return menuBarOnScreen()
     }
 }
 
@@ -62,5 +61,14 @@ enum MenuBarProbe {
                 && height <= 80
                 && width >= max(500, widestScreen * 0.5)
         }
+    }
+}
+
+extension StatusBarVisibility {
+    static func affectsSampling(hudVisible: Bool, demand: SamplingDemand) -> Bool {
+        let withBar = SamplingScope.resolve(hudVisible: hudVisible, statusBarVisible: true)
+        let withoutBar = SamplingScope.resolve(hudVisible: hudVisible, statusBarVisible: false)
+        return Sampler.Flags.forTick(scope: withBar, demand: demand)
+            != Sampler.Flags.forTick(scope: withoutBar, demand: demand)
     }
 }

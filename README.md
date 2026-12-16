@@ -9,13 +9,38 @@ A lightweight menu bar app with a floating pixel-art HUD for macOS.
 
 ## Features
 
-- Floating HUD with CPU, GPU, power, memory, memory pressure, swap, disk and network metrics.
+- Floating HUD with CPU, GPU, power, temperature, fan speed, memory, memory pressure, swap, disk and network metrics.
 - Four-corner positioning with independent horizontal and vertical margins, plus optional full-screen Spaces.
-- Menu bar readout: CPU / GPU / PWR / MEM / PRS / NET / icon only, with a Show HUD toggle.
+- Menu bar readout: CPU / GPU / PWR / MEM / PRS / NET / CPU, GPU or battery temperature / icon only, with a Show HUD toggle.
 - Device Information window for browsing `system_profiler` categories, with search and grouped fields.
-- Tools window with a live Memory Monitor and optional rounded bottom corners for the built-in display.
+- Tools window with live memory and temperature monitors and optional rounded bottom corners for the built-in display.
 - Sampling follows what is on screen, so hidden surfaces do not keep their metrics alive.
 - Native Settings window for appearance, columns, menu bar, position and startup.
+
+### Refresh and fans
+
+The default refresh interval is 2 seconds. The HUD offers 1, 2 and 3 second
+presets plus a custom interval. Older 4, 5 and 10 second presets reset to 2
+seconds. Existing custom intervals are preserved.
+
+Enable **Settings → Columns → Fans** to see the reported fan count (FAN)
+and the speeds of the first two fans (F1 and F2) in RPM. This optional
+column is off by default. A stopped fan shows 0. Unavailable readings show
+a dash. Semono reads undocumented AppleSMC keys through IOKit and never
+changes fan settings. Availability depends on the hardware and OS version.
+
+### Temperature
+
+The default HUD column shows CPU, GPU and battery temperatures in °C.
+CPU and GPU values average the available sensors on supported Apple Silicon
+models. The helper reads AppleSMC through a private, read-only interface and
+reads battery data from IOKit. Availability varies by Mac and macOS version.
+Missing values appear as a dash. No administrator privileges are required.
+
+Tools → Temperature Monitor shows sensor details and up to 15 minutes of
+in-memory history. It samples every three seconds while open. Otherwise the
+HUD and menu bar request only the temperatures they display, at most once
+every three seconds during regular sampling.
 
 ## Languages
 

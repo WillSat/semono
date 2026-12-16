@@ -21,22 +21,20 @@ enum SemonoMark {
         }
 
         let path = NSBezierPath()
-        path.lineWidth = max(1.5, 1.9 * scale)
+        path.lineWidth = max(1.5, 2 * scale)
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
 
-        // L-shaped axis.
-        path.move(to: point(3.1, 3.1))
-        path.line(to: point(3.1, 16.9))
-        path.move(to: point(3.1, 3.1))
-        path.line(to: point(16.9, 3.1))
+        // Match the app icon's lower-left origin and rounded elbow.
+        path.move(to: point(3, 4))
+        path.line(to: point(3, 14.5))
+        path.curve(to: point(5.5, 17), controlPoint1: point(3, 16.2), controlPoint2: point(3.8, 17))
+        path.line(to: point(17, 17))
 
-        // Chart line: the rising, dipping, then higher rising line from the
-        // app icon.
-        path.move(to: point(6.0, 10.6))
-        path.line(to: point(8.9, 6.4))
-        path.line(to: point(11.8, 9.0))
-        path.line(to: point(16.9, 4.6))
+        path.move(to: point(6.5, 12))
+        path.line(to: point(10, 8.5))
+        path.line(to: point(12.5, 11))
+        path.line(to: point(17, 6.5))
 
         color.setStroke()
         path.stroke()

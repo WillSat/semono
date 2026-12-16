@@ -8,6 +8,10 @@ import Darwin
 //     <id> power  -> "<id> power 2 milliwatts"         (or na)
 //     <id> disk   -> "<id> disk 2 readBytes writeBytes" (or na na)
 //     <id> all    -> "<id> all 2 gpuPercent mW readBytes writeBytes"
+//     gpu+power, gpu+disk and power+disk use the same four slots as all,
+//     with "na" for the unrequested fields.
+//     <id> temp, temp-cpu, temp-gpu, temp-bat -> key=celsius pairs, or na
+//     <id> fans   -> "<id> fans 2 count firstRPM secondRPM" (na if unavailable)
 //     <id> hello  -> "<id> hello 2"
 //
 // Values are numbers or the literal "na". The id and protocol version are part
@@ -28,11 +32,21 @@ let protocolVersion = 2
 // MARK: - GPU
 
 func gpuUsage() -> String {
-    guard let dict = firstServiceProperties(matchingService: "IOAccelerator"),
-          let perfStats = dict["PerformanceStatistics"] as? [String: Any],
-          let gpuUtil = perfStats["Device Utilization %"] as? NSNumber
-    else { return "na" }
-    return gpuUtil.stringValue
+    let entry = IOServiceGetMatchingService(0, IOServiceMatching("IOAccelerator"))
+    guard entry != 0 else { return "na" }
+    defer { IOObjectRelease(entry) }
+
+    // Most drivers expose the statistics dictionary directly. Retain the
+    // full property lookup for drivers that only populate it during a dump.
+    if let stats = IORegistryEntryCreateCFProperty(
+        entry, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0
+    )?.takeRetainedValue() as? [String: Any],
+       let value = stats["Device Utilization %"] as? NSNumber {
+        return value.stringValue
+    }
+    guard let stats = properties(of: entry)?["PerformanceStatistics"] as? [String: Any],
+          let value = stats["Device Utilization %"] as? NSNumber else { return "na" }
+    return value.stringValue
 }
 
 // MARK: - Power
@@ -87,8 +101,9 @@ func diskBytes() -> String {
     var totalWrite: UInt64 = 0
     var found = false
 
-    var entry = IOIteratorNext(iterator)
-    while entry != 0 {
+    while true {
+        let entry = IOIteratorNext(iterator)
+        guard entry != 0 else { break }
         defer { IOObjectRelease(entry) }
         var props: Unmanaged<CFMutableDictionary>?
         if IORegistryEntryCreateCFProperties(entry, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
@@ -100,7 +115,6 @@ func diskBytes() -> String {
             totalWrite += written.uint64Value
             found = true
         }
-        entry = IOIteratorNext(iterator)
     }
     return found ? "\(totalRead) \(totalWrite)" : "na na"
 }
@@ -118,6 +132,10 @@ func firstServiceProperties(matchingService className: String) -> [String: Any]?
     guard entry != 0 else { return nil }
     defer { IOObjectRelease(entry) }
 
+    return properties(of: entry)
+}
+
+private func properties(of entry: io_registry_entry_t) -> [String: Any]? {
     var props: Unmanaged<CFMutableDictionary>?
     guard IORegistryEntryCreateCFProperties(entry, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
           let dict = props?.takeRetainedValue() as? [String: Any]
@@ -127,6 +145,7 @@ func firstServiceProperties(matchingService className: String) -> [String: Any]?
 
 // MARK: - Request loop
 
+private let sensors = SensorReader()
 while let line = readLine() {
     let parts = line.split(separator: " ", omittingEmptySubsequences: true)
     guard parts.count >= 2, let id = UInt64(parts[0]) else {
@@ -144,8 +163,15 @@ while let line = readLine() {
         print("\(id) power \(protocolVersion) \(powerLoadCached())")
     case "disk":
         print("\(id) disk \(protocolVersion) \(diskBytes())")
-    case "all":
-        print("\(id) all \(protocolVersion) \(gpuUsage()) \(powerLoadCached()) \(diskBytes())")
+    case "all", "gpu+power", "gpu+disk", "power+disk":
+        let gpu = command == "power+disk" ? "na" : gpuUsage()
+        let power = command == "gpu+disk" ? "na" : powerLoadCached()
+        let disk = command == "gpu+power" ? "na na" : diskBytes()
+        print("\(id) \(command) \(protocolVersion) \(gpu) \(power) \(disk)")
+    case "fans":
+        print("\(id) fans \(protocolVersion) \(sensors.fanPayload())")
+    case "temp", "temp-cpu", "temp-gpu", "temp-bat":
+        print("\(id) \(command) \(protocolVersion) \(sensors.temperaturePayload(for: command))")
     case "hello":
         print("\(id) hello \(protocolVersion)")
     default:

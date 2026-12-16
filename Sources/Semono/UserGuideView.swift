@@ -69,6 +69,8 @@ struct UserGuideView: View {
                 metric("CPU", t("Processor utilization."), 0.20)
                 metric("GPU", t("Graphics processor utilization."), 0.20)
                 metric("PWR", t("System power draw. A dash means telemetry is unavailable."), 0.55)
+                metric("°C", t("CPU, GPU and battery temperatures in °C."), 0.32)
+                metric("FAN", t("Fan count and speeds of the first two fans in RPM."), 0.20)
                 metric("MEM", t("Memory in use."), 0.45)
                 metric("PRS", t("Kernel memory pressure, shown as #N, #W or #C."), 0.60)
                 metric("SWAP", t("Swap in use."), 0.45)
@@ -111,6 +113,17 @@ struct UserGuideView: View {
                     icon: "chart.bar.fill",
                     text: t("Top Applications uses physical footprint and lists regular apps.")
                 )
+            }
+
+            Divider().opacity(0.5)
+
+            GuideTool(
+                icon: "thermometer.medium",
+                tint: .orange,
+                title: t("Temperature Monitor"),
+                description: t("Live readings and temperature trends over the last 15 minutes.")
+            ) {
+                GuideBullet(icon: "thermometer.medium", text: t("CPU and GPU show sensor averages. A dash means no reading is available."))
             }
 
             Divider().opacity(0.5)

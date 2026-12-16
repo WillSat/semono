@@ -15,6 +15,10 @@ final class SettingsStore: ObservableObject {
     private var defaultsObserver: NSObjectProtocol?
 
     private init() {
+        // Removed presets must not leave the picker on a tag it cannot display.
+        if refreshInterval != Self.customRefreshTag && !Self.refreshOptions.contains(refreshInterval) {
+            refreshInterval = Defaults.refreshInterval
+        }
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: UserDefaults.standard,
@@ -29,7 +33,7 @@ final class SettingsStore: ObservableObject {
     /// Single source for default values. The `@AppStorage` declarations and
     /// `resetToDefaults` both reference these, so the two lists cannot drift.
     enum Defaults {
-        static let refreshInterval = 4
+        static let refreshInterval = 2
         static let refreshCustomSeconds: Double = 1.0
         static let launchAtLogin = true
         static let backgroundOpacity = 0.9
@@ -46,6 +50,8 @@ final class SettingsStore: ObservableObject {
         static let fontScale: Double = 0
         static let statusBarMetric = StatusBarMetric.memory.rawValue
         static let showComputeColumn = true
+        static let showTemperatureColumn = true
+        static let showFanColumn = false
         static let showMemoryColumn = true
         static let showStorageColumn = false
         static let showNetworkColumn = true
@@ -55,7 +61,7 @@ final class SettingsStore: ObservableObject {
     }
 
     /// Refresh tiers offered by the picker, followed by "More…" (tag 0).
-    nonisolated static let refreshOptions = [1, 2, 3, 4, 5, 10]
+    nonisolated static let refreshOptions = [1, 2, 3]
     nonisolated static let customRefreshTag = 0
     nonisolated static let refreshSecondsRange: ClosedRange<Double> = 0.10...100.00
 
@@ -69,7 +75,7 @@ final class SettingsStore: ObservableObject {
 
     var effectiveRefreshInterval: TimeInterval {
         guard refreshInterval == Self.customRefreshTag else {
-            return TimeInterval(refreshInterval)
+            return TimeInterval(Self.refreshOptions.contains(refreshInterval) ? refreshInterval : Defaults.refreshInterval)
         }
         return Self.clampedRefreshSeconds(refreshCustomSeconds)
     }
@@ -91,6 +97,8 @@ final class SettingsStore: ObservableObject {
     @AppStorage("fontScale") var fontScale = Defaults.fontScale
     @AppStorage("statusBarMetric") var statusBarMetric = Defaults.statusBarMetric
     @AppStorage("showComputeColumn") var showComputeColumn = Defaults.showComputeColumn
+    @AppStorage("showTemperatureColumn") var showTemperatureColumn = Defaults.showTemperatureColumn
+    @AppStorage("showFanColumn") var showFanColumn = Defaults.showFanColumn
     @AppStorage("showMemoryColumn") var showMemoryColumn = Defaults.showMemoryColumn
     @AppStorage("showStorageColumn") var showStorageColumn = Defaults.showStorageColumn
     @AppStorage("showNetworkColumn") var showNetworkColumn = Defaults.showNetworkColumn
@@ -164,6 +172,8 @@ final class SettingsStore: ObservableObject {
         fontScale = Defaults.fontScale
         statusBarMetric = Defaults.statusBarMetric
         showComputeColumn = Defaults.showComputeColumn
+        showTemperatureColumn = Defaults.showTemperatureColumn
+        showFanColumn = Defaults.showFanColumn
         showMemoryColumn = Defaults.showMemoryColumn
         showStorageColumn = Defaults.showStorageColumn
         showNetworkColumn = Defaults.showNetworkColumn

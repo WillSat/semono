@@ -5,7 +5,7 @@ import Foundation
 /// Request:   `<id> <command>`
 /// Response:  `<id> <command> <protocol-version> <value...>`
 ///
-/// Values are either decimal numbers or `na`. The id makes a response from a
+/// Temperature values are key=celsius pairs. Other values are decimal numbers or `na`. The id makes a response from a
 /// cancelled request distinguishable from the answer to the next request, even
 /// when the command word is identical. The protocol version lets the app fail
 /// loudly instead of silently parsing an old helper's response as zeros.

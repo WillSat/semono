@@ -4,7 +4,6 @@ import Foundation
 
 struct MemoryProcess: Sendable {
     let pid: Int32
-    let command: String
     let bytes: UInt64
 }
 
@@ -77,122 +76,45 @@ struct MemoryAppUsage: Identifiable {
 }
 
 enum MemoryMonitorSampler {
-    static func sample() -> MemoryMonitorSnapshot? {
-        var info = vm_statistics64()
-        var count = mach_msg_type_number_t(
-            MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size
-        )
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
-            }
-        }
-        guard result == KERN_SUCCESS else { return nil }
-
-        let total = ProcessInfo.processInfo.physicalMemory
-        guard total > 0 else { return nil }
-        let page = UInt64(sysconf(Int32(_SC_PAGESIZE)))
-
-        let appPages = max(0, Int64(info.internal_page_count) - Int64(info.purgeable_count))
-        let app = UInt64(appPages) * page
-        let wired = UInt64(info.wire_count) * page
-        let compressed = UInt64(info.compressor_page_count) * page
-        let cached = (UInt64(info.external_page_count) + UInt64(info.purgeable_count)) * page
-
-        let used = app + wired + compressed
-        let free = total > used + cached ? total - used - cached : 0
-
-        let swap = readSwap()
-        let pressure = readPressure()
-        let processes = readProcesses()
-
+    static func sample(appPIDs: [Int32]) -> MemoryMonitorSnapshot? {
+        guard let memory = MemoryReader.read() else { return nil }
+        let swap = MemoryReader.swap()
         return MemoryMonitorSnapshot(
-            totalBytes: total,
-            appBytes: app,
-            wiredBytes: wired,
-            compressedBytes: compressed,
-            cachedBytes: cached,
-            freeBytes: free,
+            totalBytes: memory.total,
+            appBytes: memory.app,
+            wiredBytes: memory.wired,
+            compressedBytes: memory.compressed,
+            cachedBytes: memory.cached,
+            freeBytes: memory.free,
             swapUsedBytes: swap?.used,
-            swapTotalBytes: swap?.total,
-            pressureLevel: pressure,
-            processes: processes,
+            swapTotalBytes: swap.flatMap { $0.total > 0 ? $0.total : nil },
+            pressureLevel: MemoryReader.pressure(),
+            processes: topApps(pids: appPIDs),
             timestamp: Date()
         )
     }
 
-    private static func readSwap() -> (total: UInt64, used: UInt64)? {
-        var size = 0
-        guard sysctlbyname("vm.swapusage", nil, &size, nil, 0) == 0, size > 0 else {
-            return nil
+    /// Filter to GUI applications before ranking. A busy host can easily
+    /// have dozens of background services ahead of the first application.
+    static func topApps(
+        pids: [Int32],
+        footprint: (Int32) -> UInt64? = physicalFootprint,
+        rss: (Int32) -> UInt64? = residentBytes
+    ) -> [MemoryProcess] {
+        let apps = pids.compactMap { pid -> MemoryProcess? in
+            guard pid > 0, let bytes = footprint(pid) ?? rss(pid), bytes > 0 else { return nil }
+            return MemoryProcess(pid: pid, bytes: bytes)
         }
-        var buffer = [CChar](repeating: 0, count: size)
-        var outSize = size
-        guard sysctlbyname("vm.swapusage", &buffer, &outSize, nil, 0) == 0, outSize > 0 else {
-            return nil
-        }
-        let parsed = SwapParser.usage(from: buffer, size: outSize)
-        guard parsed.total > 0 else { return nil }
-        return parsed
+        return Array(apps.sorted {
+            $0.bytes == $1.bytes ? $0.pid < $1.pid : $0.bytes > $1.bytes
+        }.prefix(10))
     }
 
-    private static func readPressure() -> Int? {
-        var level: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 else {
-            return nil
-        }
-        return MemoryPressure.level(fromRaw: Int(level))
-    }
-
-    private static func readProcesses() -> [MemoryProcess] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-axo", "pid=,rss=,comm="]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-
-        do {
-            try process.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { return [] }
-            return parseProcesses(data)
-        } catch {
-            return []
-        }
-    }
-
-    private static func parseProcesses(_ data: Data) -> [MemoryProcess] {
-        guard let output = String(data: data, encoding: .utf8) else { return [] }
-        var processes: [MemoryProcess] = []
-        processes.reserveCapacity(128)
-
-        for line in output.split(separator: "\n") {
-            let parts = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
-            guard parts.count == 3,
-                  let pid = Int32(parts[0]),
-                  let rssKB = UInt64(parts[1])
-            else { continue }
-            let command = String(parts[2]).trimmingCharacters(in: .whitespaces)
-            let bytes = rssKB &* 1024
-            guard bytes > 0 else { continue }
-            processes.append(MemoryProcess(pid: pid, command: command, bytes: bytes))
-        }
-
-        // Activity Monitor's "Memory" column is the physical footprint, not
-        // RSS. Prefer it when libproc can read the process; fall back to RSS
-        // for processes we cannot inspect.
-        let candidates = Array(processes.sorted { $0.bytes > $1.bytes }.prefix(80))
-        let enriched = candidates.map { process in
-            MemoryProcess(
-                pid: process.pid,
-                command: process.command,
-                bytes: physicalFootprint(pid: process.pid) ?? process.bytes
-            )
-        }
-        return Array(enriched.sorted { $0.bytes > $1.bytes }.prefix(40))
+    private static func residentBytes(pid: Int32) -> UInt64? {
+        var info = proc_taskinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { return nil }
+        return info.pti_resident_size
     }
 
     private static func physicalFootprint(pid: Int32) -> UInt64? {
@@ -211,7 +133,7 @@ enum MemoryMonitorSampler {
 final class MemoryMonitorStore: ObservableObject {
     @Published private(set) var snapshot: MemoryMonitorSnapshot?
     @Published private(set) var apps: [MemoryAppUsage] = []
-    @Published private(set) var isRefreshing = false
+    private var refreshTask: Task<Void, Never>?
 
     private var timer: Timer?
     private var interval: TimeInterval = 3
@@ -226,6 +148,8 @@ final class MemoryMonitorStore: ObservableObject {
 
     func stop() {
         isRunning = false
+        refreshTask?.cancel()
+        refreshTask = nil
         timer?.invalidate()
         timer = nil
     }
@@ -247,41 +171,28 @@ final class MemoryMonitorStore: ObservableObject {
     }
 
     func refresh() {
-        guard isRunning, !isRefreshing else { return }
-        isRefreshing = true
-        Task { @MainActor in
+        guard isRunning, refreshTask == nil else { return }
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        let pids = apps.map(\.processIdentifier)
+        refreshTask = Task { [weak self] in
             let snapshot = await Task.detached(priority: .utility) {
-                MemoryMonitorSampler.sample()
+                MemoryMonitorSampler.sample(appPIDs: pids)
             }.value
-            guard isRunning else {
-                isRefreshing = false
-                return
+            guard !Task.isCancelled, let self else { return }
+            defer { refreshTask = nil }
+            guard let snapshot else { return }
+            self.snapshot = snapshot
+            self.apps = snapshot.processes.compactMap { process in
+                guard let app = apps.first(where: { $0.processIdentifier == process.pid }),
+                      !app.isTerminated else { return nil }
+                return MemoryAppUsage(
+                    id: process.pid,
+                    name: app.localizedName ?? app.executableURL?.lastPathComponent ?? String(process.pid),
+                    icon: app.icon,
+                    bytes: process.bytes,
+                    percentOfTotal: Double(process.bytes) / Double(snapshot.totalBytes)
+                )
             }
-            if let snapshot {
-                apply(snapshot)
-            }
-            isRefreshing = false
         }
-    }
-
-    private func apply(_ snapshot: MemoryMonitorSnapshot) {
-        self.snapshot = snapshot
-        let mapped = snapshot.processes.compactMap { process -> MemoryAppUsage? in
-            guard let app = NSRunningApplication(processIdentifier: process.pid),
-                  app.activationPolicy == .regular
-            else { return nil }
-            let name = app.localizedName
-                ?? URL(fileURLWithPath: process.command).lastPathComponent
-            return MemoryAppUsage(
-                id: process.pid,
-                name: name,
-                icon: app.icon,
-                bytes: process.bytes,
-                percentOfTotal: snapshot.totalBytes > 0
-                    ? Double(process.bytes) / Double(snapshot.totalBytes)
-                    : 0
-            )
-        }
-        apps = Array(mapped.sorted { $0.bytes > $1.bytes }.prefix(10))
     }
 }

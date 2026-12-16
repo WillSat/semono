@@ -11,7 +11,7 @@ struct StatusBarMetricTests {
     }
 
     @Test func percentageReadoutsKeepTheTwoLineShape() {
-        let metrics = MetricsCollector()
+        var metrics = Sampler.Sample()
         metrics.cpuUsage = 0.42
         let cpu = StatusBarMetric.cpu.readout(from: metrics)
         #expect(cpu.top == "CPU")
@@ -24,7 +24,7 @@ struct StatusBarMetricTests {
     }
 
     @Test func pressureReadoutUsesTheThreeStateTag() {
-        let metrics = MetricsCollector()
+        var metrics = Sampler.Sample()
         metrics.memoryPressureLevel = 2
         let critical = StatusBarMetric.pressure.readout(from: metrics)
         #expect(critical.top == "PRS")
@@ -39,7 +39,7 @@ struct StatusBarMetricTests {
     }
 
     @Test func networkReadoutShowsStateSignalAndBothDirections() {
-        let metrics = MetricsCollector()
+        var metrics = Sampler.Sample()
         metrics.networkType = "WiFi"
         metrics.wifiRSSI = -46
         metrics.downloadSpeed = 1_200_000
@@ -51,14 +51,14 @@ struct StatusBarMetricTests {
     }
 
     @Test func offlineNetworkStillProducesAReadout() {
-        let metrics = MetricsCollector()
+        let metrics = Sampler.Sample()
         let readout = StatusBarMetric.network.readout(from: metrics)
         #expect(readout.top == "—")
         #expect(readout.bottom == "↓— ↑—")
     }
 
     @Test func iconOnlyHasNoText() {
-        let metrics = MetricsCollector()
+        let metrics = Sampler.Sample()
         let readout = StatusBarMetric.icon.readout(from: metrics)
         #expect(readout.isIcon)
         #expect(readout.top.isEmpty)
@@ -129,5 +129,18 @@ struct StatusBarVisibilityTests {
             windowOcclusionVisible: false,
             menuBarOnScreen: true
         ))
+    }
+}
+
+struct VisibilityProbeTests {
+    @Test func skipsTheWindowListForAnOccludedItem() {
+        var probes = 0
+        func probe() -> Bool { probes += 1; return true }
+        let visible = StatusBarVisibility.isVisible(
+            itemVisible: true, windowExists: true, windowVisible: true,
+            windowOcclusionVisible: false, menuBarOnScreen: probe()
+        )
+        #expect(!visible)
+        #expect(probes == 0)
     }
 }

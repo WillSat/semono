@@ -9,10 +9,12 @@ final class DeviceInfoStore: ObservableObject {
     @Published private(set) var failures: [DeviceCategory: String] = [:]
     @Published private(set) var loading: Set<DeviceCategory> = []
 
-    private var tasks: [DeviceCategory: Task<Void, Never>] = [:]
-    /// Identifies the current load for a category so a cancelled request that
-    /// finishes late cannot clear the loading state of its replacement.
-    private var tokens: [DeviceCategory: UUID] = [:]
+    private var task: Task<Void, Never>?
+    private let fetch: @Sendable (DeviceCategory) async throws -> DeviceReport
+
+    init(fetch: @escaping @Sendable (DeviceCategory) async throws -> DeviceReport = SystemProfilerClient.report) {
+        self.fetch = fetch
+    }
 
     func report(for category: DeviceCategory) -> DeviceReport? {
         reports[category]
@@ -26,37 +28,37 @@ final class DeviceInfoStore: ObservableObject {
         loading.contains(category)
     }
 
-    func load(_ category: DeviceCategory, force: Bool = false) {
-        if isLoading(category) {
-            guard force else { return }
-            tasks[category]?.cancel()
-        } else if !force, reports[category] != nil {
-            return
-        }
+    func cancel() {
+        task?.cancel()
+        task = nil
+        if !loading.isEmpty { loading.removeAll() }
+    }
 
-        let token = UUID()
-        tokens[category] = token
+    func load(_ category: DeviceCategory, force: Bool = false) {
+        if !force, isLoading(category) { return }
+        cancel()
+        if !force, reports[category] != nil { return }
+
         failures[category] = nil
         loading.insert(category)
-
-        let task = Task { [weak self] in
-            do {
-                let report = try await SystemProfilerClient.report(for: category)
-                guard let self, self.tokens[category] == token else { return }
-                self.reports[category] = report
-                self.failures[category] = nil
-            } catch is CancellationError {
-                // A cancelled load keeps whatever was already cached.
-            } catch {
-                guard let self, self.tokens[category] == token else { return }
-                self.failures[category] = error.localizedDescription
+        task = Task { [weak self, fetch] in
+            defer {
+                if !Task.isCancelled {
+                    self?.loading.remove(category)
+                    self?.task = nil
+                }
             }
-
-            guard let self, self.tokens[category] == token else { return }
-            self.loading.remove(category)
-            self.tasks[category] = nil
-            self.tokens[category] = nil
+            do {
+                try Task.checkCancellation()
+                let report = try await fetch(category)
+                try Task.checkCancellation()
+                self?.reports[category] = report
+            } catch is CancellationError {
+                // A cancelled refresh leaves the cached report untouched.
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.failures[category] = error.localizedDescription
+            }
         }
-        tasks[category] = task
     }
 }

@@ -397,12 +397,22 @@ enum SystemProfilerReportBuilder {
 
 // MARK: - Filtering
 
+extension DeviceReport {
+    @concurrent func search(_ query: String, chinese: Bool) async throws -> [InfoItem] {
+        try items.compactMap { item in
+            try Task.checkCancellation()
+            return item.filtered(by: query, chinese: chinese)
+        }
+    }
+}
+
 extension InfoItem {
     /// Keeps the item when it, or any descendant, contains `query`. A matching
     /// parent is returned whole so context is not stripped away; a parent that
     /// only contains a matching child keeps its own fields and only the
     /// matching descendants.
     func filtered(by query: String, chinese: Bool) -> InfoItem? {
+        guard !Task.isCancelled else { return nil }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return self }
 
@@ -422,10 +432,9 @@ extension InfoItem {
         }
         for field in fields {
             let label = DeviceInfoFormatting.fieldLabel(field.rawKey, chinese: chinese)
-            let value = DeviceInfoFormatting.value(field, chinese: chinese)
             if label.localizedCaseInsensitiveContains(query)
-                || value.localizedCaseInsensitiveContains(query)
-                || field.rawKey.localizedCaseInsensitiveContains(query) {
+                || field.rawKey.localizedCaseInsensitiveContains(query)
+                || DeviceInfoFormatting.value(field, chinese: chinese).localizedCaseInsensitiveContains(query) {
                 return true
             }
         }

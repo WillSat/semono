@@ -69,7 +69,7 @@ struct SemonoApp: App {
         .defaultLaunchBehavior(.suppressed)
 
         Window("Tools", id: "tools") {
-            ToolsView()
+            ToolsView(coordinator: appDelegate.metrics)
         }
         .defaultSize(width: 1120, height: 760)
         .windowResizability(.contentMinSize)

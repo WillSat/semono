@@ -132,3 +132,26 @@ struct NetworkCountersTests {
         #expect(NetworkCounters.read(interfaceName: "definitely-not-an-interface") == nil)
     }
 }
+
+struct HostPortTests {
+    @Test func repeatedSamplingDoesNotAccumulateSendRights() async throws {
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
+        func references() throws -> Int {
+            var count: mach_port_urefs_t = 0
+            let status = mach_port_get_refs(mach_task_self_, host, mach_port_right_t(MACH_PORT_RIGHT_SEND), &count)
+            try #require(status == KERN_SUCCESS)
+            return Int(count)
+        }
+        var sampler = Sampler()
+        var flags = Sampler.Flags.forTick(scope: .hudOnly, demand: .init(storageColumn: false, networkColumn: false))
+        flags.collectGPU = false
+        flags.collectPower = false
+        _ = await sampler.sampleOnce(flags: flags)
+        let before = try references()
+        for _ in 0..<100 { _ = await sampler.sampleOnce(flags: flags) }
+        // Other tests in the same process may briefly acquire host ports.
+        // A missing release in either reader would add at least 100.
+        #expect(try references() - before < 10)
+    }
+}

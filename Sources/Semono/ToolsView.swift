@@ -2,6 +2,7 @@ import SwiftUI
 
 private enum Tool: String, CaseIterable, Identifiable {
     case memory
+    case temperature
     case screenCorners
 
     var id: String { rawValue }
@@ -9,6 +10,7 @@ private enum Tool: String, CaseIterable, Identifiable {
     var titleKey: String {
         switch self {
         case .memory: "Memory Monitor"
+        case .temperature: "Temperature Monitor"
         case .screenCorners: "Screen Corners"
         }
     }
@@ -16,6 +18,7 @@ private enum Tool: String, CaseIterable, Identifiable {
     var sidebarSubtitleKey: String {
         switch self {
         case .memory: "Live system memory"
+        case .temperature: "CPU, GPU & battery"
         case .screenCorners: "Built-in display"
         }
     }
@@ -23,6 +26,7 @@ private enum Tool: String, CaseIterable, Identifiable {
     var detailSubtitleKey: String {
         switch self {
         case .memory: "Live memory composition, pressure, swap and top applications."
+        case .temperature: "Live readings and temperature trends over the last 15 minutes."
         case .screenCorners: "Round the bottom corners of the built-in display."
         }
     }
@@ -30,6 +34,7 @@ private enum Tool: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .memory: "memorychip"
+        case .temperature: "thermometer.medium"
         case .screenCorners: "rectangle.roundedbottom"
         }
     }
@@ -37,6 +42,7 @@ private enum Tool: String, CaseIterable, Identifiable {
     var detailIcon: String {
         switch self {
         case .memory: "memorychip.fill"
+        case .temperature: "thermometer.medium"
         case .screenCorners: "rectangle.roundedbottom.fill"
         }
     }
@@ -44,6 +50,7 @@ private enum Tool: String, CaseIterable, Identifiable {
     var gradient: [Color] {
         switch self {
         case .memory: [.blue, .cyan]
+        case .temperature: [.orange, .red]
         case .screenCorners: [.indigo, .purple]
         }
     }
@@ -53,6 +60,7 @@ private enum Tool: String, CaseIterable, Identifiable {
 /// sidebar and its own detail page; the Memory Monitor owns its sampling timer
 /// and only runs while its page is visible.
 struct ToolsView: View {
+    let coordinator: SamplingCoordinator
     @ObservedObject private var locale = LocaleManager.shared
     @State private var selection: Tool? = ToolsView.initialTool
 
@@ -115,6 +123,10 @@ struct ToolsView: View {
                 switch tool {
                 case .memory:
                     MemoryMonitorView()
+                case .temperature:
+                    TemperatureMonitorView(history: coordinator.temperatureHistory)
+                        .onAppear { coordinator.setTemperatureMonitorVisible(true) }
+                        .onDisappear { coordinator.setTemperatureMonitorVisible(false) }
                 case .screenCorners:
                     ScreenCornersToolView()
                 }

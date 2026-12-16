@@ -47,7 +47,6 @@ final class ScreenCornerOverlayController {
     private var leftWindow: ScreenCornerMaskWindow?
     private var rightWindow: ScreenCornerMaskWindow?
     private var observers: [NSObjectProtocol] = []
-    private var hoverTimer: Timer?
     private var membershipSettleTask: Task<Void, Never>?
     private var appliedShowInFullscreen: Bool?
     private var started = false
@@ -195,26 +194,17 @@ final class ScreenCornerOverlayController {
     /// pointer location instead of using a tracking area that would consume
     /// clicks. The timer exists only while the effect is enabled.
     private func startHoverTracking() {
-        guard hoverTimer == nil else {
-            updateHover()
-            return
+        if PointerMonitor.shared.corners == nil {
+            PointerMonitor.shared.corners = { [weak self] point in self?.updateHover(at: point) }
         }
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.updateHover() }
-        }
-        timer.tolerance = 0.005
-        RunLoop.main.add(timer, forMode: .common)
-        hoverTimer = timer
-        updateHover()
+        updateHover(at: NSEvent.mouseLocation)
     }
 
     private func stopHoverTracking() {
-        hoverTimer?.invalidate()
-        hoverTimer = nil
+        PointerMonitor.shared.corners = nil
     }
 
-    private func updateHover() {
-        let point = NSEvent.mouseLocation
+    private func updateHover(at point: NSPoint) {
         leftWindow?.updateHover(at: point)
         rightWindow?.updateHover(at: point)
     }
@@ -278,11 +268,10 @@ private final class ScreenCornerMaskWindow: NSWindow {
     private var isHovered = false
 
     func update(frame: NSRect, radius: CGFloat, curvature: CGFloat) {
-        setFrame(frame, display: true)
+        if self.frame != frame { setFrame(frame, display: true) }
         guard let view = contentView as? ScreenCornerMaskView else { return }
-        view.radius = radius
-        view.curvature = curvature
-        view.needsDisplay = true
+        if view.radius != radius { view.radius = radius }
+        if view.curvature != curvature { view.curvature = curvature }
     }
 
     func updateHover(at screenPoint: NSPoint) {
