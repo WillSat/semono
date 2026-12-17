@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import os
 
 /// Every mach_host_self() adds a send right, including repeat calls that
 /// return the same port name. Keep ownership local to each system call.
@@ -15,9 +14,7 @@ struct MemoryReader {
     let app: UInt64
     let wired: UInt64
     let compressed: UInt64
-    let cached: UInt64
     var used: UInt64 { app + wired + compressed }
-    var free: UInt64 { total - min(total, used + cached) }
     var fraction: Double { min(1, Double(used) / Double(total)) }
 
     private static let page = UInt64(sysconf(Int32(_SC_PAGESIZE)))
@@ -41,8 +38,7 @@ struct MemoryReader {
             total: physical,
             app: UInt64(appPages) * page,
             wired: UInt64(info.wire_count) * page,
-            compressed: UInt64(info.compressor_page_count) * page,
-            cached: (UInt64(info.external_page_count) + UInt64(info.purgeable_count)) * page
+            compressed: UInt64(info.compressor_page_count) * page
         )
     }
 
@@ -52,20 +48,5 @@ struct MemoryReader {
         var buffer = [CChar](repeating: 0, count: size)
         guard sysctlbyname("vm.swapusage", &buffer, &size, nil, 0) == 0, size > 0 else { return nil }
         return SwapParser.usage(from: buffer, size: size)
-    }
-
-    private static let logPressureFailure: Void = {
-        Logger(subsystem: "com.semono.app", category: "sampler")
-            .error("kern.memorystatus_vm_pressure_level read failed")
-    }()
-
-    static func pressure() -> Int? {
-        var level: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 else {
-            _ = logPressureFailure
-            return nil
-        }
-        return MemoryPressure.level(fromRaw: Int(level))
     }
 }

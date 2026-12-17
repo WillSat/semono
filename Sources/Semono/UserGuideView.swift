@@ -67,9 +67,9 @@ struct UserGuideView: View {
         GuideDesktop()
         paragraph("Semono lives in the menu bar. The floating HUD shows what your Mac is doing, even when you switch apps.")
         VStack(spacing: 16) {
-            row("cursorarrow.click", "Click the icon or reading", "Open the quick menu to keep your MacBook awake with the lid closed.", destination: .lid)
+            row("cursorarrow.click", "Menu Bar", "Click or right-click the Semono icon or reading to open the same menu.")
             Divider()
-            row("computermouse", "Right-click", "Show or hide the HUD, open Settings and Tools, check for updates or quit. Control-click works too.")
+            row("laptopcomputer", "Keep Awake with Lid Closed", "Keep working with the display off", destination: .lid)
             Divider()
             row("rectangle.grid.1x2", "Reading the HUD", "Try the sample readings and see what each column means.", destination: .readings)
         }
@@ -78,8 +78,8 @@ struct UserGuideView: View {
     @ViewBuilder private var lid: some View {
         paragraph("Keep an agent, download or playlist running when you close your MacBook. Leave Semono open so it can turn off the built-in display when no other screen is connected.")
         VStack(alignment: .leading, spacing: 20) {
-            row("1.circle.fill", "Quick Menu", "Click the Semono icon or reading in the menu bar. Choose Keep Awake with Lid Closed and approve the administrator prompt.")
-            row("2.circle.fill", "Check the switch", "Open the quick menu again. A checkmark means sleep is disabled on battery and external power, even with the lid open.")
+            row("1.circle.fill", "Menu Bar", "Click the Semono icon or reading in the menu bar. Choose Keep Awake with Lid Closed and approve the administrator prompt.")
+            row("2.circle.fill", "Check the switch", "Open the menu again. A checkmark means sleep is disabled on battery and external power, even with the lid open.")
             row("3.circle.fill", "Restore sleep", "Choose the same item and authorize the change. When the checkmark disappears, your normal sleep settings apply again.")
         }
         HStack(alignment: .top, spacing: 12) {
@@ -144,14 +144,21 @@ struct UserGuideView: View {
 
     @ViewBuilder private var tools: some View {
         Button {
-            WindowRouter.openTools?()
+            WindowRouter.openMonitor?()
         } label: {
-            Label(t("Tools"), systemImage: "wrench.and.screwdriver")
+            Label(t("Data Monitor & Statistics"), systemImage: "chart.xyaxis.line")
         }
         .controlSize(.large)
-        row("memorychip", "Memory Monitor", "Check memory pressure and swap, then look at Top Applications to see which apps use the most RAM.")
-        row("thermometer.medium", "Temperature Monitor", "Compare CPU, GPU and battery temperatures over 1, 5 or 15 minutes. Open Sensor Details to inspect individual readings.")
-        row("rectangle.roundedbottom", "Screen Corners", "Round the lower corners of the built-in display. Choose Advanced to adjust the radius and curvature. The corners fade when the pointer approaches.")
+        paragraph("Compare temperature, CPU, GPU, power and memory over the last minute to 24 hours. The table shows the latest reading, minimum, sample average and maximum.")
+        paragraph("History uses available readings from this session. Gaps indicate missing samples.")
+        Divider()
+        Button {
+            WindowRouter.openTools?()
+        } label: {
+            Label(t("Screen Corners"), systemImage: "rectangle.roundedbottom")
+        }
+        .controlSize(.large)
+        paragraph("Round the lower corners of the built-in display. Choose Advanced to adjust the radius and curvature. The corners fade when the pointer approaches.")
         Divider()
         Button {
             WindowRouter.openDeviceInfo?()

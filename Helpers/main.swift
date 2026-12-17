@@ -42,37 +42,13 @@ func gpuUsage() -> String {
 
 // MARK: - Power
 
-/// Apple Silicon system power draw in milliwatts (verified against live
-/// readings: idle laptops report a few thousand mW). Machines without an
-/// AppleSmartBattery — desktops, some Intel models — return nil, which the
-/// app renders as unavailable rather than 0 W.
-func powerLoad() -> String? {
+func batterySystemLoad() -> Double? {
     let entry = IOServiceGetMatchingService(0, IOServiceMatching("AppleSmartBattery"))
     guard entry != 0 else { return nil }
     defer { IOObjectRelease(entry) }
     return statistic(entry, "PowerTelemetryData") { stats in
-        (stats["SystemLoad"] as? NSNumber)?.stringValue
+        (stats["SystemLoad"] as? NSNumber)?.doubleValue
     }
-}
-
-/// Power draw moves slowly, so it is cached briefly; at the 1 s refresh tier
-/// this halves the IOKit registry walks. GPU stays fresh (it flickers too
-/// fast to cache) and disk stays fresh (the parent derives rates from the
-/// counters' deltas, so a cached counter would misreport throughput).
-/// The request loop below is strictly single-threaded, so the cache needs no
-/// synchronization; top-level vars in a main file default to MainActor, so
-/// opt out explicitly.
-nonisolated(unsafe) var cachedPower = (value: "na", time: UInt64(0))
-
-func powerLoadCached() -> String {
-    let now = DispatchTime.now().uptimeNanoseconds
-    if cachedPower.time != 0, now >= cachedPower.time,
-       now - cachedPower.time < 2_000_000_000 {
-        return cachedPower.value
-    }
-    let value = powerLoad() ?? "na"
-    cachedPower = (value, now)
-    return value
 }
 
 // MARK: - Disk
@@ -137,6 +113,13 @@ private func properties(of entry: io_registry_entry_t) -> [String: Any]? {
 // MARK: - Request loop
 
 private let sensors = SensorReader()
+private var powerReader = PowerReader()
+
+@MainActor
+private func powerLoadCached() -> String {
+    powerReader.payload(systemWatts: sensors.systemWatts, batteryMilliwatts: batterySystemLoad)
+}
+
 while let line = readLine() {
     let parts = line.split(separator: " ", omittingEmptySubsequences: true)
     guard parts.count >= 2, let id = UInt64(parts[0]) else {

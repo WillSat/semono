@@ -9,7 +9,7 @@ only real hardware and Spaces can exercise.
 | Machine | Why |
 |---|---|
 | Apple Silicon laptop (M-series) | Battery power telemetry, Wi-Fi RSSI |
-| Apple Silicon desktop (Mac mini / Studio) | No `AppleSmartBattery`: power must show `—`, not 0.0 W |
+| Apple Silicon desktop (Mac mini / Studio) | Check PSTR without a battery. Expect watts when supported and `—` otherwise. |
 | Intel Mac (if supported by the target macOS) | GPU/telemetry paths differ |
 | Multi-GPU / eGPU machine | `IOAccelerator` order and `Device Utilization %` availability |
 
@@ -47,9 +47,15 @@ only real hardware and Spaces can exercise.
   should change without rebuilding the labels or value layers.
 - Compare CPU time and wakeups at the same interval and with identical columns.
   At 2 seconds the HUD shares every second tick with temperature sampling.
-  The open Temperature Monitor retains its independent 3-second cadence.
+  Opening Data Monitor & Statistics should reuse those ticks.
 
 ## Windows and HUD position
+
+- With only the HUD visible, confirm there is no Dock icon. Open the monitor,
+  then open Settings with Command-comma. Check the Semono application menu
+  and Dock icon. Minimize one window and close the other. The icon should
+  remain until the last window closes. Reopen a window and repeat with
+  the HUD hidden. Screen Corners and status menus should never affect this.
 
 - With another app frontmost, open Device Information and Settings from the
   menu bar. Both windows must come to the front instead of opening behind the
@@ -70,14 +76,14 @@ only real hardware and Spaces can exercise.
 ## Refresh gating
 
 - Put the displays to sleep while keeping the Mac awake. Check that the
-  helper exits, memory and temperature tools stop sampling, and the pointer
+  helper exits, the monitor stops sampling, and the pointer
   timer and menu bar probes stop. Check that a background system wake leaves
   sampling paused until the displays wake. Verify fresh CPU, disk and network
   baselines after wake.
 - With a 0.10 s refresh interval, check power alone and then fans alone.
-  Each should issue just one helper request in the first 1.95 seconds.
+  In the first 1.95 seconds expect two power requests or one fan request.
   With Compute enabled, GPU should still update on the faster ticks.
-- At a 100 s interval, open and close Temperature Monitor several times and
+- At a 100 s interval, open and close Data Monitor & Statistics several times and
   change network paths. Unrelated HUD readings should keep their deadlines.
 - HUD hidden, menu bar metric CPU: only CPU is read. GPU/disk stay dashes and
   no `stats_helper` read is issued.
@@ -117,13 +123,15 @@ only real hardware and Spaces can exercise.
 
 ## Power / thermal / memory
 
-- Battery and AC, including charging; desktop with no battery.
+- Check PWR on battery, on AC while charging and on a desktop without a battery.
+  Confirm `power`, `gpu+power`, `power+disk` and `all` share one milliwatt
+  reading within a second. Verify that losing PSTR falls back to SystemLoad
+  where available and a missing reading never becomes 0 W.
 - Low Power Mode.
 - Thermal pressure: idle, sustained CPU load, and a full-screen video.
-- Compare CMP in the HUD and menu bar with compressed memory in Memory
-  Monitor. Zero should display as 0B and an unavailable sample as a dash.
+- Compare CMP in the HUD and menu bar with Activity Monitor. Zero should display as 0B and an unavailable sample as a dash.
 - Upgrade with the old memory pressure menu item selected. The menu bar
-  should show CMP, and Memory Monitor should still display pressure levels.
+  should show CMP.
 
 ## Device Information
 
@@ -166,27 +174,26 @@ only real hardware and Spaces can exercise.
   check the fan count and the first two speeds on single- and dual-fan Macs.
   Distinguish a stopped fan (0 RPM) from a missing reading (dash).
 
-## Temperature Monitor
+## Data Monitor & Statistics
 
 - Check the default CPU/GPU/BAT column and its independent toggle. Keep THM
   separate. On desktops, BAT must remain a dash.
-- Hide the HUD and close Tools. Each menu temperature should request only its
+- Hide the HUD and close the monitor. Each menu temperature should request only its
   own sensor group. Icon mode should let the helper exit.
-- Open Tools → Temperature Monitor with the HUD hidden. Check three-second
-  updates, sensor averages, 1/5/15 minute ranges, and gaps after sleep.
-  Switch tools and close the window to verify the original sampling resumes.
-
-## Memory Monitor
-
-- With multiple GUI apps and many background tasks, verify the top ten
-  regular apps are ranked by physical footprint, with RSS as a fallback.
-  No `ps` subprocess should run. Close Tools and verify refreshes stop.
+- Check that left, right and Control-click show the same menu. Open the
+  monitor from its first row. Confirm CPU, GPU, power, memory and temperature
+  panels share one time range and that the sensor list expands.
+- With the HUD hidden and Icon Only, verify a single three-second sampling
+  loop. Cover, minimize and close the monitor to confirm collection stops.
+  Reopen and confirm history survives, with a gap for the pause.
+- Compare 1/5/15 minute and 1/6/12/24 hour ranges. Check that a short spike
+  survives minute aggregation, counters do not count cached values twice
+  and a new session starts with empty history.
 
 ## Preferences and updates
 
-- Restore defaults after customizing screen corners and the memory tool.
-  Confirm both tools reset and the login toggle reflects the system status
-  even if registration fails.
+- Restore defaults after customizing screen corners. Confirm they reset
+  and the login toggle reflects the system status even if registration fails.
 - Turn off automatic updates during a pending check and during a retry
   delay. Confirm neither case starts another request. Manual checks should
   still work.

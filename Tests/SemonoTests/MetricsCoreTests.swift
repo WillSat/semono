@@ -3,27 +3,6 @@ import Darwin
 import Testing
 @testable import Semono
 
-struct MemoryPressureTests {
-    @Test func normalValuesMapToZero() {
-        // macOS reports the dispatch note flags (normal = 1); 0 is the legacy
-        // contiguous normal value. Neither may show a warning bar.
-        #expect(MemoryPressure.level(fromRaw: 0) == 0)
-        #expect(MemoryPressure.level(fromRaw: 1) == 0)
-    }
-
-    @Test func warningAndCriticalMapToTheTwoRaisedLevels() {
-        // macOS exposes normal/warning/critical; 3 is the legacy urgent value
-        // that the dispatch layer folds into warning.
-        #expect(MemoryPressure.level(fromRaw: 2) == 1)
-        #expect(MemoryPressure.level(fromRaw: 3) == 1)
-        #expect(MemoryPressure.level(fromRaw: 4) == 2)
-    }
-
-    @Test func unknownRawValueFallsBackToNormal() {
-        #expect(MemoryPressure.level(fromRaw: 99) == 0)
-    }
-}
-
 struct CPUUsageTests {
     @Test func firstSampleHasNoFraction() {
         let current = CPULoad(user: 10, system: 10, nice: 0, idle: 80)

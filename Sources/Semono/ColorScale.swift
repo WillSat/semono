@@ -79,16 +79,6 @@ enum ColorScale {
         return color(for: t, light: light)
     }
 
-    /// Three-state memory pressure palette: green normal, orange warning,
-    /// red critical. Used by the Memory Monitor.
-    static func color(forPressureLevel level: Int, light: Bool = false) -> Color {
-        switch level {
-        case 0: return color(for: 0.25, light: light)
-        case 1: return color(for: 0.66, light: light)
-        default: return color(for: 1.0, light: light)
-        }
-    }
-
     /// 0..1 strength for an RSSI value. RSSI is negative dBm where -30 is
     /// excellent and -90 is unusable; 0 means "unavailable" and maps to 0.
     static func normalizedRSSI(_ rssi: Int) -> Double {

@@ -158,27 +158,10 @@ final class MenubarContentView: NSView {
         top.draw(at: NSPoint(x: x, y: y + cachedBottomSize.height - 1))
     }
 
-    var quickMenu: NSMenu?
-
-    func menuForClick(rightButton: Bool, modifiers: NSEvent.ModifierFlags) -> NSMenu? {
-        rightButton || modifiers.contains(.control) ? menu : quickMenu
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        showMenu(menuForClick(rightButton: false, modifiers: event.modifierFlags))
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        showMenu(menuForClick(rightButton: true, modifiers: event.modifierFlags))
-    }
-
-    override func accessibilityPerformPress() -> Bool {
-        showMenu(quickMenu)
-    }
-
-    override func accessibilityPerformShowMenu() -> Bool {
-        showMenu(menu)
-    }
+    override func mouseDown(with event: NSEvent) { showMenu() }
+    override func rightMouseDown(with event: NSEvent) { showMenu() }
+    override func accessibilityPerformPress() -> Bool { showMenu() }
+    override func accessibilityPerformShowMenu() -> Bool { showMenu() }
 
     private func updateAccessibility() {
         setAccessibilityRole(.button)
@@ -237,7 +220,7 @@ final class MenubarContentView: NSView {
     /// edge just beneath the item (`.zero` would anchor it over the item
     /// itself and left-align it instead of centering under the readout).
     @discardableResult
-    private func showMenu(_ menu: NSMenu?) -> Bool {
+    private func showMenu() -> Bool {
         guard let menu else { return false }
         // Activating the accessory app before the menu opens keeps its
         // programmatic menu items rendered as enabled (Settings, Check for

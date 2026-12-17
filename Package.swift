@@ -28,7 +28,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SemonoTests",
-            dependencies: ["Semono"]
+            dependencies: ["Semono", "stats_helper"]
         )
     ]
 )

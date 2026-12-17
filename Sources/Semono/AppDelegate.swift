@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         pruneLegacyDefaults()
         registerFont()
-        metrics.onTemperatureMonitorChange = { [weak self] in self?.updateSampling() }
+        metrics.onMonitorChange = { [weak self] in self?.updateSampling() }
         statusBar.onVisibilityChange = { [weak self] in self?.updateSampling() }
         statusBar.onOpenSettings = { SettingsStore.shared.syncLoginItemState() }
         statusBar.start()
@@ -59,6 +59,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 NSApp.activate()
                 WindowRouter.openDeviceInfo?()
+            }
+        }
+        if CommandLine.arguments.contains("--open-monitor") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                NSApp.activate()
+                WindowRouter.openMonitor?()
             }
         }
         if CommandLine.arguments.contains("--open-tools") {
@@ -93,6 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         #endif
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     func applicationWillTerminate(_ aNotification: Notification) {
@@ -173,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let visible = hud.isDisplayed
         let needsProbe = !screensAsleep && !systemAsleep &&
             StatusBarVisibility.affectsSampling(hudVisible: visible, demand: demand,
-                                                monitoringTemperature: metrics.monitoringTemperature)
+                                                monitorVisible: metrics.monitorVisible)
         let barVisible = statusBar.visibilityForSampling(needsProbe: needsProbe)
         metrics.configure(
             scope: .resolve(hudVisible: visible, statusBarVisible: barVisible),

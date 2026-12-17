@@ -39,33 +39,6 @@ struct TemperatureTests {
         }
     }
 
-    @Test @MainActor func historyIsBoundedAndHandlesClockChanges() {
-        let history = TemperatureHistory()
-        let now = Date()
-        for i in 0...400 {
-            history.record(.init("BAT=31"), at: now.addingTimeInterval(Double(i)))
-        }
-        #expect(history.entries.count == 301)
-        history.record(.init(), at: now.addingTimeInterval(1400))
-        #expect(history.entries.count == 1)
-        history.record(.init(), at: now)
-        #expect(history.entries.map(\.date) == [now])
-    }
-
-    @Test @MainActor func chartBreaksOnlyTheInterruptedSeries() {
-        let history = TemperatureHistory()
-        let now = Date()
-        let both = TemperatureReadings("Tp00=40 BAT=31")
-        history.record(both, at: now)
-        history.record(.init("BAT=32"), at: now.addingTimeInterval(3))
-        history.record(both, at: now.addingTimeInterval(6))
-        history.record(both, at: now.addingTimeInterval(66))
-        let entries = history.entries
-        #expect(entries[0].series(.cpu) != entries[2].series(.cpu))
-        #expect(entries[0].series(.battery) == entries[2].series(.battery))
-        #expect(entries[2].series(.battery) != entries[3].series(.battery))
-    }
-
     @Test @MainActor func monitorWorksIndependentlyAndRestoresMenuDemand() async throws {
         let coordinator = SamplingCoordinator(shutdown: {}) { _, flags in
             let value = flags.temperature == .all ? "Tp00=47 Tg0d=42 BAT=32" : "BAT=31"
@@ -74,13 +47,13 @@ struct TemperatureTests {
         defer { coordinator.stop() }
         let bar = SamplingDemand(statusBarMetric: .batteryTemperature)
         coordinator.configure(scope: .none, demand: bar, interval: 100)
-        coordinator.setTemperatureMonitorVisible(true)
+        coordinator.setMonitorVisible(true)
         try await waitFor { coordinator.snapshot.temperatures[.gpu] == 42 }
         coordinator.configure(scope: .statusBarOnly, demand: bar, interval: 100)
-        coordinator.setTemperatureMonitorVisible(false)
+        coordinator.setMonitorVisible(false)
         try await waitFor { coordinator.snapshot.temperatures[.battery] == 31 }
         #expect(coordinator.snapshot.temperatures[.gpu] == nil)
-        #expect(coordinator.temperatureHistory.entries.count == 2)
+        #expect(coordinator.history[.battery].current == 31)
         coordinator.configure(scope: .none, demand: bar, interval: 100)
         #expect(coordinator.snapshot == .init())
     }
@@ -94,7 +67,7 @@ struct TemperatureTests {
         coordinator.configure(scope: .full, demand: .init(), interval: 0.1)
         try await waitFor { coordinator.snapshot.cpuUsage == 0.2 }
         #expect(coordinator.snapshot.temperatures[.cpu] == 41)
-        #expect(coordinator.temperatureHistory.entries.count == 1)
+        #expect(coordinator.history[.cpuTemp].current == 41)
     }
 
     @MainActor private func waitFor(_ condition: () -> Bool) async throws {

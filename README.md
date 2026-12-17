@@ -30,14 +30,35 @@ when a reading repeats.
 
 ## Menu bar and tools
 
-Click the menu bar icon or readout for quick actions. Right-click or
-Control-click for the full menu, including Show HUD, Settings and Quit.
+Click, right-click or Control-click the menu bar icon or readout to open
+the same menu. Its first item opens **Data Monitor & Statistics**.
+While a Semono window is open, the app appears in the Dock and has its own
+application menu. Minimized windows still count. Close the last window to
+return to menu bar mode. The floating HUD can stay visible throughout.
+
 Open **User Guide → Reading the HUD** to try block display on example
 readings without changing your own HUD.
 
 - **Settings → Menu Bar** lets you pin CPU or GPU usage, power, memory, compressed memory, network traffic or a temperature. Choose the icon alone for a smaller footprint.
 - **Device Information** lets you search hardware and software details from `system_profiler`.
-- **Tools** includes live memory and temperature monitors and optional rounded bottom corners for the built-in display.
+- **Screen Corners** rounds the bottom corners of the built-in display.
+
+### Data Monitor & Statistics
+
+Compare CPU and GPU utilization, power draw, memory usage and CPU, GPU and
+battery temperatures in a separate window. Select 1, 5 or 15 minutes or
+1, 6, 12 or 24 hours. Each chart lists the current reading, minimum,
+sample mean and maximum. Expand **Sensor Details** to see individual sensors.
+
+Semono keeps a rolling history in memory for up to 24 hours per session.
+Short charts use one-second buckets. Longer charts use minute averages
+with a faint line for each minute’s low and high. The summary uses the
+original sample counts. Only complete in-range buckets are included.
+
+The monitor shares the HUD and menu bar sampler. When the window is closed,
+minimized or fully covered, only readings already requested by the HUD or
+menu bar enter history. Display sleep pauses sampling. Gaps are expected,
+and quitting clears history.
 
 ### Keep Awake with Lid Closed
 
@@ -59,16 +80,24 @@ putting the Mac in a bag. To restore normal sleep without Semono, run
 The HUD shows memory usage (MEM), compressed memory (CMP) and swap in use
 (SWAP). For example, `CMP 2.3G` means compressed data occupies 2.3 GB of RAM.
 MEM already includes this amount. Select **Settings → Menu Bar → Compressed
-Memory** to show CMP in the menu bar. Memory pressure remains available in
-**Tools → Memory Monitor**.
+Memory** to show CMP in the menu bar.
+
+### System power
+
+PWR shows estimated system power in watts. Semono first reads the AppleSMC
+`PSTR` sensor, including on Macs without a battery. If that reading is missing
+or invalid, it tries `AppleSmartBattery` → `PowerTelemetryData` → `SystemLoad`.
+A dash means neither source provided a usable value. Sensor availability
+varies by model. Use a wall meter to measure AC consumption including
+power supply losses.
 
 ### Refresh and fans
 
 The default refresh interval is 2 seconds. Choose a 1, 2 or 3 second preset
 or set a custom interval. Semono samples a metric only while a visible
-surface needs it. Live sampling pauses when the displays sleep. Power and
-fan readings refresh at most once every 2 seconds during continuous sampling,
-even with a shorter custom interval.
+surface needs it. Live sampling pauses when the displays sleep. The minimum
+interval is 1 second for power and 2 seconds for fans. Longer refresh
+intervals still apply to both.
 
 Enable **Settings → Columns → Fans** to see the reported fan count (FAN)
 and the speeds of the first two fans (F1 and F2) in RPM. This optional
@@ -85,9 +114,8 @@ reads battery data from IOKit. Availability varies by Mac and macOS version.
 Missing values appear as a dash. No administrator privileges are required.
 
 With the default columns and 2-second refresh interval, the HUD reads
-temperatures every other refresh (4 seconds). Open **Tools → Temperature
-Monitor** for sensor details and up to 15 minutes of in-memory history.
-It samples every 3 seconds while open.
+temperatures every other refresh (4 seconds). When the monitor is the only
+active surface, it samples every 3 seconds.
 
 ## Languages
 

@@ -15,6 +15,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private(set) var menubarView: MenubarContentView?
     private var cancellables = Set<AnyCancellable>()
+    private let monitorItem = NSMenuItem()
     private let lidItem = NSMenuItem()
     private var changingLidSleep = false
     private var lidDisplayObserver: LidDisplayObserver?
@@ -83,15 +84,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         let view = MenubarContentView()
 
-        let quickMenu = NSMenu()
-        quickMenu.autoenablesItems = false
-        quickMenu.delegate = self
-        lidItem.target = self
-        lidItem.action = #selector(toggleLidSleep)
-        quickMenu.addItem(lidItem)
-        view.quickMenu = quickMenu
-        refreshQuickMenu()
-
         let menu = NSMenu()
         // The update item is enabled/disabled explicitly; auto-validation can
         // otherwise disable programmatic actions whose targets are this
@@ -99,6 +91,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
         menu.delegate = self
         menu.appearance = MenubarContentView.systemMenuAppearance()
+
+        monitorItem.target = self
+        monitorItem.action = #selector(openMonitor)
+        menu.addItem(monitorItem)
+        menu.addItem(.separator())
 
         let hudItem = NSMenuItem(
             title: LocaleManager.shared.localized("Show HUD"),
@@ -109,6 +106,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         hudItem.state = SettingsStore.shared.showHUD ? .on : .off
         menu.addItem(hudItem)
         hudMenuItem = hudItem
+        lidItem.target = self
+        lidItem.action = #selector(toggleLidSleep)
+        menu.addItem(lidItem)
+        refreshLidItem()
 
         menu.addItem(NSMenuItem.separator())
 
@@ -122,7 +123,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         infoMenuItem = infoItem
 
         let toolsItem = NSMenuItem(
-            title: menuTitle("Tools"),
+            title: menuTitle("Screen Corners"),
             action: #selector(openTools),
             keyEquivalent: ""
         )
@@ -138,7 +139,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             keyEquivalent: ""
         )
         updateItem.target = self
-        menu.addItem(updateItem)
         updateMenuItem = updateItem
 
         let settingsItem = NSMenuItem(
@@ -157,6 +157,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         )
         guideItem.target = self
         menu.addItem(guideItem)
+        menu.addItem(updateItem)
         guideMenuItem = guideItem
 
         let aboutItem = NSMenuItem(
@@ -178,6 +179,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
         quitMenuItem = quitItem
+        refreshMenuTitles()
         applyMenuImages()
         view.menu = menu
 
@@ -260,9 +262,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     /// reflected the next time the menu opens.
     private func refreshMenuTitles() {
         let locale = LocaleManager.shared
+        monitorItem.title = menuTitle("Data Monitor & Statistics")
         hudMenuItem?.title = locale.localized("Show HUD")
         infoMenuItem?.title = menuTitle("Device Information")
-        toolsMenuItem?.title = menuTitle("Tools")
+        toolsMenuItem?.title = menuTitle("Screen Corners")
         guideMenuItem?.title = menuTitle("User Guide")
         settingsMenuItem?.title = menuTitle("Settings...")
         aboutMenuItem?.title = menuTitle("About Semono")
@@ -287,8 +290,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         hudMenuItem?.image = menuIcon(
             SettingsStore.shared.showHUD ? "eye" : "eye.slash", description: locale.localized("Show HUD")
         )
+        monitorItem.image = menuIcon("chart.xyaxis.line", description: monitorItem.title)
         infoMenuItem?.image = menuIcon("desktopcomputer", description: locale.localized("Device Information"))
-        toolsMenuItem?.image = menuIcon("wrench.and.screwdriver", description: locale.localized("Tools"))
+        toolsMenuItem?.image = menuIcon("rectangle.roundedbottom", description: locale.localized("Screen Corners"))
         guideMenuItem?.image = menuIcon("book", description: locale.localized("User Guide"))
         settingsMenuItem?.image = menuIcon("gearshape", description: menuTitle("Settings..."))
         aboutMenuItem?.image = menuIcon("info.circle", description: locale.localized("About Semono"))
@@ -391,16 +395,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         onVisibilityChange?()
     }
 
-    // MARK: - Quick menu
+    // MARK: - Lid sleep
 
     private func updateMenuHelp() {
-        let help = LocaleManager.shared.localized("Click the menu bar icon for quick actions. Right-click or Control-click for the full menu.")
+        let help = LocaleManager.shared.localized("Click or right-click the Semono icon or reading to open the same menu.")
         guard menubarView?.toolTip != help else { return }
         menubarView?.toolTip = help
         menubarView?.setAccessibilityHelp(help)
     }
 
-    private func refreshQuickMenu() {
+    private func refreshLidItem() {
         let locale = LocaleManager.shared
         let state = LidSleep.state
         lidItem.title = locale.localized("Keep Awake with Lid Closed")
@@ -412,7 +416,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         } else {
             switch state {
             case .unavailable: lidItem.subtitle = locale.localized("Lid control unavailable")
-            case .off: lidItem.subtitle = locale.localized("Keep working with the display off")
+            case .off: lidItem.subtitle = nil
             case .on: lidItem.subtitle = locale.localized("Stays on after quitting Semono")
             }
         }
@@ -426,11 +430,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func toggleLidSleep() {
         guard !changingLidSleep else { return }
         guard let enable = LidSleep.state.toggleTarget(checked: lidItem.state == .on) else {
-            refreshQuickMenu()
+            refreshLidItem()
             return
         }
         changingLidSleep = true
-        refreshQuickMenu()
+        refreshLidItem()
         let locale = LocaleManager.shared
         let prompt = enable
             ? locale.localized("Semono will disable system sleep even with the lid open or after you quit. Keep your Mac ventilated and turn this off before packing it away.")
@@ -438,13 +442,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         Task {
             let result = await LidSleep.setEnabled(enable, prompt: prompt)
             changingLidSleep = false
-            refreshQuickMenu()
+            refreshLidItem()
             if result == .failed {
                 NSApp.activate()
                 let alert = NSAlert()
                 alert.alertStyle = .warning
                 alert.messageText = locale.localized("Could not confirm the sleep setting.")
-                alert.informativeText = locale.localized("Check the quick menu and try again with administrator privileges.")
+                alert.informativeText = locale.localized("Check the menu and try again with administrator privileges.")
                 alert.addButton(withTitle: locale.localized("OK"))
                 alert.runModal()
             }
@@ -459,6 +463,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     // MARK: - Window Opening
+
+    @objc private func openMonitor() {
+        NSApp.activate()
+        WindowRouter.openMonitor?()
+    }
 
     @objc private func openDeviceInfo() {
         NSApp.activate()
@@ -491,10 +500,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         // which can be dark even when the app windows and system menus are
         // light. Follow the app's effective appearance instead.
         menu.appearance = MenubarContentView.systemMenuAppearance()
-        if menu === menubarView?.quickMenu {
-            refreshQuickMenu()
-            return
-        }
+        refreshLidItem()
         // Refresh the update entry at the last moment so a check that finished
         // while the menu was closed is reflected immediately.
         refreshMenuTitles()

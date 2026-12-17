@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 
 enum TemperatureSource: String, CaseIterable, Identifiable, Sendable {
@@ -55,41 +54,5 @@ struct TemperatureReadings: Equatable, Sendable {
 
     func degrees(_ source: TemperatureSource) -> String? {
         self[source].map { "\(Int($0.rounded()))°" }
-    }
-}
-
-@MainActor
-final class TemperatureHistory: ObservableObject {
-    struct Entry: Identifiable {
-        let date: Date
-        let readings: TemperatureReadings
-        let interval: TimeInterval
-        let segments: [TemperatureSource: Int]
-        var id: Date { date }
-
-        func series(_ source: TemperatureSource) -> String {
-            "\(source.rawValue)-\(segments[source, default: 0])"
-        }
-    }
-
-    @Published private(set) var entries: [Entry] = []
-
-    func record(_ readings: TemperatureReadings, at date: Date = Date(), interval: TimeInterval = 3) {
-        var updated = entries
-        if let last = updated.last, date <= last.date { updated.removeAll() }
-
-        // Never interpolate through sleep, paused sampling, or a missing sensor.
-        var segments = updated.last?.segments ?? [:]
-        if let last = updated.last {
-            let gap = date.timeIntervalSince(last.date) > last.interval + 2
-            for source in TemperatureSource.allCases where gap || last.readings[source] == nil {
-                segments[source, default: 0] += 1
-            }
-        }
-        let cutoff = date.addingTimeInterval(-900)
-        let expired = updated.prefix { $0.date < cutoff }.count
-        updated.removeFirst(max(expired, updated.count - 300))
-        updated.append(Entry(date: date, readings: readings, interval: interval, segments: segments))
-        entries = updated
     }
 }

@@ -386,8 +386,7 @@ struct Sampler: Sendable {
     // MARK: - Power
 
     private static func readPower() async -> Double? {
-        // The helper reports milliwatts (AppleSmartBattery SystemLoad), or
-        // `na` on machines without a battery / telemetry key.
+        // Both PSTR and the SystemLoad fallback arrive in milliwatts.
         let raw = await StatsHelper.shared.query("power")
         return HelperProtocol.double(raw).map { max(0, $0 / 1000.0) }
     }

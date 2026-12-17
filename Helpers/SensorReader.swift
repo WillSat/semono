@@ -49,6 +49,13 @@ final class SensorReader {
         return fields.isEmpty ? "na" : fields.joined(separator: " ")
     }
 
+    /// PSTR reports system power in watts on supported Apple Silicon Macs.
+    /// Probe the key instead of assuming support from the model or OS version.
+    func systemWatts() -> Float? {
+        guard connect(), encoding(for: "PSTR") == .float else { return nil }
+        return readValue("PSTR", as: .float)
+    }
+
     /// Fan discovery is opt-in and cached for this connection. AppleSMC keys
     /// are undocumented. Never infer that missing telemetry means zero RPM.
     func fanPayload() -> String {

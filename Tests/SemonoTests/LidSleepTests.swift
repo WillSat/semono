@@ -1,21 +1,7 @@
-import AppKit
 import Testing
 @testable import Semono
 
-struct QuickMenuTests {
-    @MainActor
-    @Test func primaryClickUsesQuickMenuAndSecondaryClicksUseFullMenu() {
-        _ = NSApplication.shared
-        let view = MenubarContentView()
-        let quick = NSMenu()
-        let full = NSMenu()
-        view.quickMenu = quick
-        view.menu = full
-        #expect(view.menuForClick(rightButton: false, modifiers: []) === quick)
-        #expect(view.menuForClick(rightButton: false, modifiers: [.control]) === full)
-        #expect(view.menuForClick(rightButton: true, modifiers: []) === full)
-    }
-
+struct LidSleepTests {
     @Test func missingLidOrUnknownPowerSettingDisablesTheAction() {
         #expect(LidSleep.State(hasLid: false, sleepDisabled: false) == .unavailable)
         #expect(LidSleep.State(hasLid: true, sleepDisabled: nil) == .unavailable)

@@ -14,10 +14,10 @@ final class SamplingCoordinator: ObservableObject {
     private var flags = Sampler.Flags.none
     private var schedule = SamplingSchedule()
     @Published private(set) var suspended = false
-    let temperatureHistory = TemperatureHistory()
+    let history = MonitorHistory()
     private var surfaceFlags = Sampler.Flags.none
-    private(set) var monitoringTemperature = false
-    var onTemperatureMonitorChange: (() -> Void)?
+    private(set) var monitorVisible = false
+    var onMonitorChange: (() -> Void)?
     private var interval = TimeInterval(SettingsStore.Defaults.refreshInterval)
     private var loop: Task<Void, Never>?
     private var helperRelease: Task<Void, Never>?
@@ -38,15 +38,23 @@ final class SamplingCoordinator: ObservableObject {
     }
 
     func configure(scope: SamplingScope, demand: SamplingDemand, interval: TimeInterval) {
+        let previous = surfaceFlags
         surfaceFlags = Sampler.Flags.forTick(scope: scope, demand: demand)
-        apply(interval: interval)
+        if previous != surfaceFlags && monitorVisible {
+            if SamplingSchedule.minimumInterval(for: previous) != SamplingSchedule.minimumInterval(for: surfaceFlags) {
+                schedule.nextRegular = nil
+            }
+            apply(interval: interval, force: true)
+        } else {
+            apply(interval: interval)
+        }
     }
 
-    func setTemperatureMonitorVisible(_ visible: Bool) {
-        guard monitoringTemperature != visible else { return }
-        monitoringTemperature = visible
+    func setMonitorVisible(_ visible: Bool) {
+        guard monitorVisible != visible else { return }
+        monitorVisible = visible
         apply(interval: interval, force: true)
-        onTemperatureMonitorChange?()
+        onMonitorChange?()
     }
 
     func setSuspended(_ value: Bool) {
@@ -65,13 +73,20 @@ final class SamplingCoordinator: ObservableObject {
             return
         }
         var next = surfaceFlags
-        if monitoringTemperature { next.temperature = .all }
+        if monitorVisible {
+            next.temperature = .all
+            next.collectCPU = true
+            next.collectGPU = true
+            next.collectMemory = true
+            next.collectPower = true
+        }
         guard force || next != flags || interval != self.interval else { return }
         let hadHelper = flags.needsHelper
         schedule.reconfigure(from: flags, to: next, intervalChanged: interval != self.interval)
         flags = next
         self.interval = interval
         sampler.retainBaselines(for: flags)
+        history.retainCurrent(for: flags)
         updatePathMonitor()
         reschedule()
 
@@ -90,6 +105,7 @@ final class SamplingCoordinator: ObservableObject {
     }
 
     func resetAfterWake() {
+        history.interrupt()
         sampler = Sampler()
         schedule = SamplingSchedule()
         reschedule()
@@ -97,11 +113,12 @@ final class SamplingCoordinator: ObservableObject {
 
     func stop() {
         surfaceFlags = .none
-        monitoringTemperature = false
+        monitorVisible = false
         pause()
     }
 
     private func pause() {
+        history.interrupt()
         loop?.cancel()
         loop = nil
         helperRelease?.cancel()
@@ -119,6 +136,7 @@ final class SamplingCoordinator: ObservableObject {
         loop?.cancel()
         loop = nil
         guard !flags.isEmpty else {
+            history.interrupt()
             schedule = SamplingSchedule()
             publish(Sampler.Sample())
             return
@@ -126,12 +144,12 @@ final class SamplingCoordinator: ObservableObject {
 
         // The next deadlines and the sample commit together. Restarting a
         // sleeping loop never makes unrelated readings due.
-        let regularInterval = flags.hasFastReadings ? interval : max(SamplingSchedule.slowInterval, interval)
-        let hasRegular = flags.hasFastReadings || flags.collectPower || flags.collectFans
-        let sharedTick = !monitoringTemperature && hasRegular
+        let regularInterval = max(interval, SamplingSchedule.minimumInterval(for: surfaceFlags))
+        let hasRegular = surfaceFlags.hasFastReadings || surfaceFlags.collectPower || surfaceFlags.collectFans
+        let sharedTick = hasRegular
         let temperatureInterval = Self.temperatureInterval(regularInterval, sharedTick: sharedTick,
-                                                            monitoring: monitoringTemperature)
-        loop = Task { [weak self, flags, read, sampler, schedule, snapshot] in
+                                                           monitoring: monitorVisible && !hasRegular)
+        loop = Task { [weak self, flags, read, sampler, schedule, snapshot, monitorVisible, surfaceFlags] in
             var working = sampler
             var timing = schedule
             var frame = Sampler.Sample()
@@ -140,8 +158,17 @@ final class SamplingCoordinator: ObservableObject {
             while !Task.isCancelled {
                 let now = clock.now
                 let regularDue = hasRegular && (timing.nextRegular ?? now) <= now
-                let due = timing.due(flags, at: now, regularDue: regularDue,
+                var due = timing.due(flags, at: now, regularDue: regularDue,
                                      temperatureInterval: temperatureInterval)
+                // Monitor-only readings ride the existing temperature tick.
+                // A 100 ms HUD must not poll hidden columns ten times a second.
+                if monitorVisible {
+                    let tick = due.temperature != nil
+                    if !surfaceFlags.collectCPU { due.collectCPU = tick || !timing.sampled.collectCPU }
+                    if !surfaceFlags.collectGPU { due.collectGPU = tick || !timing.sampled.collectGPU }
+                    if !surfaceFlags.collectMemory { due.collectMemory = tick || !timing.sampled.collectMemory }
+                    if !surfaceFlags.collectPower { due.collectPower = tick || !timing.sampled.collectPower }
+                }
                 if !due.isEmpty {
                     let sample = await read(&working, due)
                     guard !Task.isCancelled, self != nil else { return }
@@ -155,16 +182,17 @@ final class SamplingCoordinator: ObservableObject {
                     if due.collectFans { timing.lastFans = completed }
                     if due.temperature != nil {
                         timing.lastTemperature = completed
-                        self?.temperatureHistory.record(sample.temperatures, interval: temperatureInterval)
                     }
+                    self?.history.record(sample, flags: due, interval: monitorVisible ? temperatureInterval : regularInterval,
+                                         temperatureInterval: temperatureInterval, visible: monitorVisible)
                     self?.sampler = working
                 }
                 if regularDue {
                     // A shorter interval or hiding the last fast metric can
                     // leave just a cached slow reading until its expiry.
-                    if !flags.hasFastReadings, !due.collectPower, !due.collectFans,
-                       let oldest = [timing.lastPower, timing.lastFans].compactMap({ $0 }).min() {
-                        timing.nextRegular = oldest + .seconds(SamplingSchedule.slowInterval)
+                    if !surfaceFlags.hasFastReadings, !monitorVisible, !due.collectPower, !due.collectFans,
+                       let expiry = timing.nextSlowExpiry {
+                        timing.nextRegular = expiry
                     } else {
                         timing.nextRegular = clock.now + .seconds(regularInterval)
                     }
@@ -173,7 +201,7 @@ final class SamplingCoordinator: ObservableObject {
                 self?.schedule = timing
                 self?.publish(frame)
 
-                var next = timing.nextRegular
+                var next = hasRegular ? timing.nextRegular : nil
                 if !sharedTick, flags.temperature != nil, let last = timing.lastTemperature {
                     let temperature = last + .seconds(temperatureInterval)
                     next = min(next ?? temperature, temperature)
@@ -232,7 +260,20 @@ final class SamplingCoordinator: ObservableObject {
 /// an immediate partial sample without disturbing the other deadlines.
 struct SamplingSchedule {
     typealias Instant = ContinuousClock.Instant
-    static let slowInterval: TimeInterval = 2
+    private static let powerInterval: TimeInterval = 1
+    private static let fanInterval: TimeInterval = 2
+
+    static func minimumInterval(for flags: Sampler.Flags) -> TimeInterval {
+        if flags.hasFastReadings { return 0 }
+        return flags.collectPower ? powerInterval : fanInterval
+    }
+
+    var nextSlowExpiry: Instant? {
+        let power = lastPower.map { $0 + .seconds(Self.powerInterval) }
+        let fans = lastFans.map { $0 + .seconds(Self.fanInterval) }
+        return [power, fans].compactMap { $0 }.min()
+    }
+
     var sampled = Sampler.Flags.none
     var nextRegular: Instant?
     var lastPower: Instant?
@@ -242,7 +283,7 @@ struct SamplingSchedule {
     mutating func reconfigure(from old: Sampler.Flags, to next: Sampler.Flags, intervalChanged: Bool) {
         let removed = sampled.subtracting(next)
         sampled = sampled.subtracting(removed)
-        if intervalChanged || old.hasFastReadings != next.hasFastReadings ||
+        if intervalChanged || Self.minimumInterval(for: old) != Self.minimumInterval(for: next) ||
             !(next.hasFastReadings || next.collectPower || next.collectFans) {
             nextRegular = nil
         }
@@ -254,8 +295,8 @@ struct SamplingSchedule {
     func due(_ flags: Sampler.Flags, at now: Instant, regularDue: Bool,
              temperatureInterval: TimeInterval) -> Sampler.Flags {
         var result = regularDue ? flags : flags.subtracting(sampled)
-        if let lastPower, now < lastPower + .seconds(Self.slowInterval) { result.collectPower = false }
-        if let lastFans, now < lastFans + .seconds(Self.slowInterval) { result.collectFans = false }
+        if let lastPower, now < lastPower + .seconds(Self.powerInterval) { result.collectPower = false }
+        if let lastFans, now < lastFans + .seconds(Self.fanInterval) { result.collectFans = false }
         if let lastTemperature, now < lastTemperature + .seconds(temperatureInterval) {
             result.temperature = nil
         } else {

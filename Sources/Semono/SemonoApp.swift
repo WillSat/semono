@@ -7,6 +7,7 @@ import SwiftUI
 enum WindowRouter {
     static var openSettings: (() -> Void)?
     static var openDeviceInfo: (() -> Void)?
+    static var openMonitor: (() -> Void)?
     static var openTools: (() -> Void)?
     static var openGuide: (() -> Void)?
     static var openAbout: (() -> Void)?
@@ -20,6 +21,10 @@ enum WindowRouter {
             openWindow(id: "device-info")
             WindowFronting.bringToFront(.deviceInfo)
         }
+        openMonitor = {
+            openWindow(id: "monitor")
+            WindowFronting.bringToFront(.monitor)
+        }
         openTools = {
             openWindow(id: "tools")
             WindowFronting.bringToFront(.tools)
@@ -31,6 +36,23 @@ enum WindowRouter {
         openAbout = {
             openWindow(id: "about")
             WindowFronting.bringToFront(.about)
+        }
+    }
+}
+
+private struct SemonoCommands: Commands {
+    @ObservedObject private var locale = LocaleManager.shared
+
+    var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button(locale.localized("About Semono")) { WindowRouter.openAbout?() }
+        }
+        CommandGroup(replacing: .appSettings) {
+            Button(locale.localized("Settings...")) {
+                SettingsStore.shared.syncLoginItemState()
+                WindowRouter.openSettings?()
+            }
+            .keyboardShortcut(",", modifiers: .command)
         }
     }
 }
@@ -53,6 +75,7 @@ struct SemonoApp: App {
         Window("Semono Settings", id: "settings") {
             SettingsView()
         }
+        .commands { SemonoCommands() }
         .defaultSize(width: 900, height: 640)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
@@ -68,10 +91,19 @@ struct SemonoApp: App {
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
 
-        Window("Tools", id: "tools") {
-            ToolsView(coordinator: appDelegate.metrics)
+        Window("Data Monitor & Statistics", id: "monitor") {
+            MonitorView(coordinator: appDelegate.metrics, history: appDelegate.metrics.history)
         }
-        .defaultSize(width: 1120, height: 760)
+        .defaultSize(width: 1040, height: 810)
+        .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+
+        Window("Screen Corners", id: "tools") {
+            ToolsView()
+        }
+        .defaultSize(width: 650, height: 480)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
         .restorationBehavior(.disabled)

@@ -4,6 +4,7 @@ import SwiftUI
 enum SemonoWindow {
     case settings
     case deviceInfo
+    case monitor
     case tools
     case guide
     case about
@@ -16,6 +17,7 @@ enum SemonoWindow {
 enum WindowRegistry {
     static weak var settings: NSWindow?
     static weak var deviceInfo: NSWindow?
+    static weak var monitor: NSWindow?
     static weak var tools: NSWindow?
     static weak var guide: NSWindow?
     static weak var about: NSWindow?
@@ -25,6 +27,65 @@ enum WindowRegistry {
     static var toolsWindow: NSWindow? { tools }
     static var guideWindow: NSWindow? { guide }
     static var aboutWindow: NSWindow? { about }
+}
+
+/// Only registered SwiftUI scenes participate. Minimized and hidden windows
+/// remain open. The HUD, menu bar, corner masks and panels never register.
+@MainActor
+final class WindowActivation: NSObject {
+    static let shared = WindowActivation { policy in
+        guard NSApp.activationPolicy() != policy else { return }
+        if NSApp.setActivationPolicy(policy), policy == .regular {
+            NSApp.activate()
+        }
+    }
+
+    private let registered = NSHashTable<NSWindow>.weakObjects()
+    private let opened = NSHashTable<NSWindow>.weakObjects()
+    private let changePolicy: (NSApplication.ActivationPolicy) -> Void
+
+    init(changePolicy: @escaping (NSApplication.ActivationPolicy) -> Void) {
+        self.changePolicy = changePolicy
+    }
+
+    func register(_ window: NSWindow) {
+        guard !registered.contains(window) else { return }
+        registered.add(window)
+        let center = NotificationCenter.default
+        // SwiftUI can reuse a closed Window scene on the next open.
+        center.addObserver(self, selector: #selector(becameKey),
+                           name: NSWindow.didBecomeKeyNotification, object: window)
+        center.addObserver(self, selector: #selector(closing),
+                           name: NSWindow.willCloseNotification, object: window)
+        if window.isVisible || window.isMiniaturized { markOpen(window) }
+    }
+
+    func show(_ window: NSWindow) {
+        register(window)
+        markOpen(window)
+    }
+
+    private func markOpen(_ window: NSWindow) {
+        guard !opened.contains(window) else { return }
+        opened.add(window)
+        if opened.count == 1 { changePolicy(.regular) }
+    }
+
+    @objc private func becameKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        markOpen(window)
+    }
+
+    @objc private func closing(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, opened.contains(window) else { return }
+        opened.remove(window)
+        guard opened.count == 0 else { return }
+        // Let AppKit finish the close and any simultaneous window handoff.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.opened.count == 0 else { return }
+            self.changePolicy(.accessory)
+        }
+    }
 }
 
 struct WindowRegistration: NSViewRepresentable {
@@ -42,12 +103,15 @@ struct WindowRegistration: NSViewRepresentable {
 
     private func register(_ view: NSView) {
         DispatchQueue.main.async {
+            guard let scene = view.window else { return }
+            WindowActivation.shared.register(scene)
             switch window {
-            case .settings: WindowRegistry.settings = view.window
-            case .deviceInfo: WindowRegistry.deviceInfo = view.window
-            case .tools: WindowRegistry.tools = view.window
-            case .guide: WindowRegistry.guide = view.window
-            case .about: WindowRegistry.about = view.window
+            case .settings: WindowRegistry.settings = scene
+            case .deviceInfo: WindowRegistry.deviceInfo = scene
+            case .monitor: WindowRegistry.monitor = scene
+            case .tools: WindowRegistry.tools = scene
+            case .guide: WindowRegistry.guide = scene
+            case .about: WindowRegistry.about = scene
             }
         }
     }
@@ -80,6 +144,7 @@ enum WindowFronting {
         switch window {
         case .settings: registered = WindowRegistry.settingsWindow
         case .deviceInfo: registered = WindowRegistry.deviceInfoWindow
+        case .monitor: registered = WindowRegistry.monitor
         case .tools: registered = WindowRegistry.toolsWindow
         case .guide: registered = WindowRegistry.guideWindow
         case .about: registered = WindowRegistry.aboutWindow
@@ -88,6 +153,8 @@ enum WindowFronting {
             titles(for: window).contains(candidate.title)
         }
         guard let target else { return false }
+        WindowActivation.shared.show(target)
+        if target.isMiniaturized { target.deminiaturize(nil) }
         target.orderFrontRegardless()
         target.makeKeyAndOrderFront(nil)
         return true
@@ -100,7 +167,8 @@ enum WindowFronting {
         case .settings: ["Semono Settings", "Semono 设置"]
         case .deviceInfo: ["Device Information", "设备信息"]
         case .tools:
-            [LocaleManager.shared.localized("Tools"), "Tools", "工具"]
+            [LocaleManager.shared.localized("Screen Corners"), "Screen Corners"]
+        case .monitor: [LocaleManager.shared.localized("Data Monitor & Statistics"), "Data Monitor & Statistics"]
         case .guide:
             [LocaleManager.shared.localized("User Guide"), "User Guide", "使用说明"]
         case .about:
