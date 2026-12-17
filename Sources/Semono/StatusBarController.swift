@@ -85,6 +85,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let view = MenubarContentView()
 
         let menu = NSMenu()
+        // On macOS 26 an .on item reserves a gutter across the whole menu
+        // even with showsStateColumn disabled. Show the checkmark on the right.
+        menu.showsStateColumn = false
         // The update item is enabled/disabled explicitly; auto-validation can
         // otherwise disable programmatic actions whose targets are this
         // controller.
@@ -103,7 +106,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             keyEquivalent: ""
         )
         hudItem.target = self
-        hudItem.state = SettingsStore.shared.showHUD ? .on : .off
         menu.addItem(hudItem)
         hudMenuItem = hudItem
         lidItem.target = self
@@ -287,14 +289,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func applyMenuImages() {
         let locale = LocaleManager.shared
-        hudMenuItem?.image = menuIcon(
-            SettingsStore.shared.showHUD ? "eye" : "eye.slash", description: locale.localized("Show HUD")
-        )
+        hudMenuItem?.image = menuIcon("eye", description: locale.localized("Show HUD"))
+        lidItem.image = menuIcon("laptopcomputer", description: lidItem.title)
         monitorItem.image = menuIcon("chart.xyaxis.line", description: monitorItem.title)
         infoMenuItem?.image = menuIcon("desktopcomputer", description: locale.localized("Device Information"))
         toolsMenuItem?.image = menuIcon("rectangle.roundedbottom", description: locale.localized("Screen Corners"))
         guideMenuItem?.image = menuIcon("book", description: locale.localized("User Guide"))
         settingsMenuItem?.image = menuIcon("gearshape", description: menuTitle("Settings..."))
+        quitMenuItem?.image = menuIcon("rectangle.portrait.and.arrow.right", description: locale.localized("Quit Semono"))
         aboutMenuItem?.image = menuIcon("info.circle", description: locale.localized("About Semono"))
         // The update item's icon is installed by refreshUpdateMenuState().
     }
@@ -324,16 +326,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return image
     }
 
-    /// Keeps the checkmark and the eye glyph in step with the persisted
-    /// setting, including writes made by another process.
     private func refreshHUDMenuState() {
-        let desired: NSControl.StateValue = SettingsStore.shared.showHUD ? .on : .off
-        guard let item = hudMenuItem, item.state != desired else { return }
-        item.state = desired
-        item.image = menuIcon(
-            desired == .on ? "eye" : "eye.slash",
-            description: LocaleManager.shared.localized("Show HUD")
-        )
+        guard let item = hudMenuItem else { return }
+        setToggleState(item, isOn: SettingsStore.shared.showHUD)
+    }
+
+    private func setToggleState(_ item: NSMenuItem, isOn: Bool) {
+        guard item.representedObject as? Bool != isOn else { return }
+        item.representedObject = isOn
+        item.setAccessibilityValue(isOn)
+        item.badge = isOn ? NSMenuItemBadge(string: "✓") : nil
     }
 
     /// True while the status item can actually be seen. NSStatusItem.isVisible
@@ -408,8 +410,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let locale = LocaleManager.shared
         let state = LidSleep.state
         lidItem.title = locale.localized("Keep Awake with Lid Closed")
-        lidItem.image = menuIcon("laptopcomputer", description: lidItem.title)
-        lidItem.state = state == .on ? .on : .off
+        setToggleState(lidItem, isOn: state == .on)
         lidItem.isEnabled = state != .unavailable && !changingLidSleep
         if changingLidSleep {
             lidItem.subtitle = locale.localized("Waiting for authorization…")
@@ -429,7 +430,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func toggleLidSleep() {
         guard !changingLidSleep else { return }
-        guard let enable = LidSleep.state.toggleTarget(checked: lidItem.state == .on) else {
+        guard let checked = lidItem.representedObject as? Bool,
+              let enable = LidSleep.state.toggleTarget(checked: checked) else {
             refreshLidItem()
             return
         }
