@@ -1,296 +1,224 @@
 import SwiftUI
 
-/// A compact, scrollable guide to the HUD's columns, compressed memory, tools,
-/// and menu-bar actions.
+private enum GuideTopic: String, CaseIterable, Identifiable {
+    case start = "Quick Start"
+    case lid = "Lid Sleep"
+    case readings = "Reading the HUD"
+    case settings = "Customize Semono"
+    case tools = "Tools & Devices"
+
+    var id: Self { self }
+
+    var symbol: String {
+        switch self {
+        case .start: "cursorarrow.click.2"
+        case .lid: "laptopcomputer"
+        case .readings: "chart.bar.xaxis"
+        case .settings: "slider.horizontal.3"
+        case .tools: "wrench.and.screwdriver"
+        }
+    }
+}
+
 struct UserGuideView: View {
     @ObservedObject private var locale = LocaleManager.shared
+    @State private var topic: GuideTopic = .start
+    @State private var blocks = false
 
     private func t(_ key: String) -> String { locale.localized(key) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
-                readingCard
-                metricsCard
-                compressedMemoryCard
-                toolsCard
-                usingCard
+        NavigationSplitView {
+            List(GuideTopic.allCases, selection: $topic) { item in
+                Label(t(item.rawValue), systemImage: item.symbol)
+                    .padding(.vertical, 5)
+                    .tag(item)
             }
-            .padding(26)
-            .frame(maxWidth: 900, alignment: .leading)
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 182, ideal: 200, max: 250)
+        } detail: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text(t(topic == .lid ? "Keep Awake with Lid Closed" : topic.rawValue))
+                        .font(.system(size: 27, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    switch topic {
+                    case .start: start
+                    case .lid: lid
+                    case .readings: readings
+                    case .settings: settings
+                    case .tools: tools
+                    }
+                }
+                .frame(maxWidth: 700, alignment: .leading)
+                .padding(28)
+                .frame(maxWidth: .infinity)
+            }
+            .id(topic)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(minWidth: 720, minHeight: 600)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .background(WindowRegistration(window: .guide))
+        .navigationSplitViewStyle(.balanced)
         .navigationTitle(t("User Guide"))
+        .frame(minWidth: 740, minHeight: 580)
+        .background(WindowRegistration(window: .guide))
     }
 
-    private var header: some View {
-        HStack(spacing: 16) {
-            Image(systemName: "book.closed.fill")
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 62, height: 62)
-                .background(
-                    LinearGradient(
-                        colors: [.blue, .purple],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    in: .rect(cornerRadius: 16)
-                )
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(t("User Guide"))
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                Text(t("How to read the HUD and use the tools."))
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.bottom, 2)
-    }
-
-    private var readingCard: some View {
-        GuideCard(title: t("Reading the HUD"), icon: "eye", tint: .blue) {
-            GuideText(t("Each cell is a label and a value. A dash means the sensor is unavailable or has no baseline yet; it is not zero."))
-            GuideText(t("Metric colors run from blue through green and yellow to orange and red."))
+    @ViewBuilder private var start: some View {
+        GuideDesktop()
+        paragraph("Semono lives in the menu bar. The floating HUD shows what your Mac is doing, even when you switch apps.")
+        VStack(spacing: 16) {
+            row("cursorarrow.click", "Click the icon or reading", "Open the quick menu to keep your MacBook awake with the lid closed.", destination: .lid)
+            Divider()
+            row("computermouse", "Right-click", "Show or hide the HUD, open Settings and Tools, check for updates or quit. Control-click works too.")
+            Divider()
+            row("rectangle.grid.1x2", "Reading the HUD", "Try the sample readings and see what each column means.", destination: .readings)
         }
     }
 
-    private var metricsCard: some View {
-        GuideCard(title: t("Metrics"), icon: "square.grid.2x2", tint: .teal) {
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
-                spacing: 10
-            ) {
-                metric("CPU", t("Processor utilization."), 0.20)
-                metric("GPU", t("Graphics processor utilization."), 0.20)
-                metric("PWR", t("System power draw. A dash means telemetry is unavailable."), 0.55)
-                metric("°C", t("CPU, GPU and battery temperatures in °C."), 0.32)
-                metric("FAN", t("Fan count and speeds of the first two fans in RPM."), 0.20)
-                metric("MEM", t("Memory in use."), 0.45)
-                metric("CMP", t("RAM used by compressed data."), 0.32)
-                metric("SWAP", t("Swap in use."), 0.45)
-                metric("DR", t("Disk read throughput."), 0.20)
-                metric("DW", t("Disk write throughput."), 0.20)
-                metric("THM", t("Thermal pressure."), 0.78)
-                metric("NET", t("Connection type, Wi-Fi signal and network throughput."), 0.25)
+    @ViewBuilder private var lid: some View {
+        paragraph("Keep an agent, download or playlist running when you close your MacBook. Leave Semono open so it can turn off the built-in display when no other screen is connected.")
+        VStack(alignment: .leading, spacing: 20) {
+            row("1.circle.fill", "Quick Menu", "Click the Semono icon or reading in the menu bar. Choose Keep Awake with Lid Closed and approve the administrator prompt.")
+            row("2.circle.fill", "Check the switch", "Open the quick menu again. A checkmark means sleep is disabled on battery and external power, even with the lid open.")
+            row("3.circle.fill", "Restore sleep", "Choose the same item and authorize the change. When the checkmark disappears, your normal sleep settings apply again.")
+        }
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(t("Stays on after quitting Semono")).font(.headline)
+                paragraph("This system setting uses more battery. Keep the vents clear and turn it off before putting your MacBook in a bag.")
             }
         }
-    }
-
-    private var compressedMemoryCard: some View {
-        GuideCard(title: t("Compressed Memory"), icon: "arrow.down.right.and.arrow.up.left", tint: .indigo) {
-            GuideText(t("CMP 2.3G means compressed data occupies 2.3 GB of RAM. MEM already includes this amount."))
-            GuideText(t("Choose Compressed Memory in Settings → Menu Bar to show CMP. Find memory pressure in Tools → Memory Monitor."))
-        }
-    }
-
-    private var toolsCard: some View {
-        GuideCard(title: t("Tools"), icon: "wrench.and.screwdriver", tint: .indigo) {
-            GuideTool(
-                icon: "memorychip",
-                tint: .blue,
-                title: t("Memory Monitor"),
-                description: t("Live memory composition, pressure, swap and top applications.")
-            ) {
-                GuideBullet(
-                    icon: "arrow.clockwise",
-                    text: t("Refreshes only while open; set the interval in the tool.")
-                )
-                GuideBullet(
-                    icon: "chart.bar.fill",
-                    text: t("Top Applications uses physical footprint and lists regular apps.")
-                )
-            }
-
-            Divider().opacity(0.5)
-
-            GuideTool(
-                icon: "thermometer.medium",
-                tint: .orange,
-                title: t("Temperature Monitor"),
-                description: t("Live readings and temperature trends over the last 15 minutes.")
-            ) {
-                GuideBullet(icon: "thermometer.medium", text: t("CPU and GPU show sensor averages. A dash means no reading is available."))
-            }
-
-            Divider().opacity(0.5)
-
-            GuideTool(
-                icon: "rectangle.roundedbottom",
-                tint: .purple,
-                title: t("Screen Corners"),
-                description: t("Round the bottom corners of the built-in display.")
-            ) {
-                GuideBullet(
-                    icon: "cursorarrow",
-                    text: t("Corners sit above all windows, fade on hover and pass clicks through.")
-                )
-                GuideBullet(
-                    icon: "slider.horizontal.3",
-                    text: t("Match App Windows uses the fixed macOS 27 reference; Advanced exposes radius and curvature.")
-                )
-                GuideBullet(
-                    icon: "camera",
-                    text: t("Show in Full Screen is off by default. Screenshots and recordings never include the corners.")
-                )
-            }
-        }
-    }
-
-    private var usingCard: some View {
-        GuideCard(title: t("Using the HUD"), icon: "hand.draw", tint: .purple) {
-            GuideBullet(
-                icon: "arrow.up.and.down.and.arrow.left.and.right",
-                text: t("The HUD stays in the corner selected in Settings → HUD. Use the corner and margin controls there.")
-            )
-            GuideBullet(
-                icon: "menubar.rectangle",
-                text: t("Use the menu bar to show or hide the HUD, open Settings, Device Information, this guide, or check for updates.")
-            )
-            GuideBullet(
-                icon: "eye.slash",
-                text: t("When the HUD is hidden, only a visible menu bar readout keeps updating.")
-            )
-        }
-    }
-
-    private func metric(_ code: String, _ description: String, _ tint: Double) -> some View {
-        let color = ColorScale.color(for: tint, light: true)
-        return HStack(alignment: .top, spacing: 9) {
-            Text(code)
-                .font(.system(.caption, design: .monospaced).weight(.bold))
-                .foregroundStyle(color)
-                .frame(minWidth: 38, alignment: .leading)
-            Text(description)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(10)
-        .background(color.opacity(0.08), in: .rect(cornerRadius: 10))
-    }
-}
-
-private struct GuideCard<Content: View>: View {
-    let title: String
-    let icon: String
-    let tint: Color
-    private let content: Content
-
-    init(title: String, icon: String, tint: Color, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.icon = icon
-        self.tint = tint
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 22, height: 22)
-                    .background(tint.opacity(0.12), in: .rect(cornerRadius: 6))
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            content
-        }
-        .padding(18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 16))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5))
+        .background(.orange.opacity(0.09), in: .rect(cornerRadius: 12))
+        DisclosureGroup(t("Restore sleep without Semono")) {
+            VStack(alignment: .leading, spacing: 8) {
+                paragraph("Run this command in Terminal and enter your administrator password when prompted.")
+                Text(verbatim: "sudo pmset -a disablesleep 0")
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+            }
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
-}
 
-private struct GuideText: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+    @ViewBuilder private var readings: some View {
+        paragraph("These examples use fixed values. A dash means a reading is unavailable or still needs a second sample.")
+        Toggle(t("Block Display"), isOn: $blocks)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(HUDColumn.allCases, id: \.self) { column in
+                if column != .compute { Divider() }
+                HStack(spacing: 18) {
+                    GuideHUD(columns: [column], blocks: blocks)
+                        .clipShape(.rect(cornerRadius: 5))
+                        .frame(width: 96)
+                    paragraph(column.guideText)
+                }
+            }
+        }
+    }
 
-    var body: some View {
-        Text(text)
-            .font(.callout)
+    @ViewBuilder private var settings: some View {
+        settingsButton
+        VStack(spacing: 16) {
+            ForEach(SettingsSection.allCases) { section in
+                if section != .hud { Divider() }
+                row(section.icon, section.titleKey, section.guideText)
+            }
+        }
+    }
+
+    private var settingsButton: some View {
+        Button {
+            SettingsStore.shared.syncLoginItemState()
+            WindowRouter.openSettings?()
+        } label: {
+            Label(t("Semono Settings"), systemImage: "gearshape")
+        }
+        .controlSize(.large)
+    }
+
+    @ViewBuilder private var tools: some View {
+        Button {
+            WindowRouter.openTools?()
+        } label: {
+            Label(t("Tools"), systemImage: "wrench.and.screwdriver")
+        }
+        .controlSize(.large)
+        row("memorychip", "Memory Monitor", "Check memory pressure and swap, then look at Top Applications to see which apps use the most RAM.")
+        row("thermometer.medium", "Temperature Monitor", "Compare CPU, GPU and battery temperatures over 1, 5 or 15 minutes. Open Sensor Details to inspect individual readings.")
+        row("rectangle.roundedbottom", "Screen Corners", "Round the lower corners of the built-in display. Choose Advanced to adjust the radius and curvature. The corners fade when the pointer approaches.")
+        Divider()
+        Button {
+            WindowRouter.openDeviceInfo?()
+        } label: {
+            Label(t("Device Information"), systemImage: "desktopcomputer")
+        }
+        .controlSize(.large)
+        paragraph("Choose a category and search its report for hardware or software details. Refresh the category after a device changes.")
+    }
+
+    private func paragraph(_ key: String) -> some View {
+        Text(t(key))
+            .font(.system(size: 14))
+            .lineSpacing(3)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
-}
 
-private struct GuideTool<Content: View>: View {
-    let icon: String
-    let tint: Color
-    let title: String
-    let description: String
-    private let content: Content
-
-    init(
-        icon: String,
-        tint: Color,
-        title: String,
-        description: String,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.icon = icon
-        self.tint = tint
-        self.title = title
-        self.description = description
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-                    .background(tint.gradient, in: .rect(cornerRadius: 7))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.headline)
-                    Text(description)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+    @ViewBuilder private func row(_ symbol: String, _ title: String, _ detail: String,
+                                  destination: GuideTopic? = nil) -> some View {
+        let content = HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(.tint)
+                .frame(width: 28, height: 24)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(t(title)).font(.system(size: 15, weight: .semibold))
+                paragraph(detail)
             }
-
-            content
-                .padding(.leading, 38)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if destination != nil {
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(.tertiary)
+                    .frame(maxHeight: .infinity)
+            }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.06), in: .rect(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(tint.opacity(0.18))
+        .contentShape(Rectangle())
+        if let destination {
+            Button { topic = destination } label: { content }
+                .buttonStyle(.plain)
+        } else {
+            content
         }
     }
 }
 
-private struct GuideBullet: View {
-    let icon: String
-    let text: String
+private extension HUDColumn {
+    var guideText: String {
+        switch self {
+        case .compute: "CPU and GPU show utilization. PWR is power draw in watts."
+        case .temperature: "CPU and GPU show average sensor temperatures in °C. BAT is the battery temperature."
+        case .fans: "FAN counts fans. F1 and F2 show revolutions per minute. A stopped fan reads 0."
+        case .memory: "MEM includes compressed memory. CMP 2.3G means compressed data occupies 2.3 GB of RAM. SWAP is space used on disk."
+        case .storage: "DR and DW show disk reads and writes per second. THM is thermal pressure from 0 (normal) to 3 (critical)."
+        case .network: "Wi-Fi signal is in dBm. A value closer to zero is stronger. ↑ is upload and ↓ is download. 1.2M means 1.2 MB/s."
+        }
+    }
+}
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 9) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 16, height: 18)
-            Text(text)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
+private extension SettingsSection {
+    var guideText: String {
+        switch self {
+        case .hud: "Choose a corner, set margins and adjust the refresh interval. Enable Hide When Near to see what is under the HUD."
+        case .appearance: "Change the theme, opacity, font and size. Use blocks for percentages or blend colors as readings change."
+        case .columns: "Start with the four default columns. Add Fans or Storage, or hide columns to make the HUD narrower."
+        case .menuBar: "Pin one reading or choose Icon Only. Hide the HUD and close the monitors to pause sampling in Icon Only mode."
+        case .general: "Launch Semono at login, change languages, check for updates or restore app defaults."
         }
     }
 }

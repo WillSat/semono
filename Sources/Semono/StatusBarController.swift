@@ -15,6 +15,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private(set) var menubarView: MenubarContentView?
     private var cancellables = Set<AnyCancellable>()
+    private let lidItem = NSMenuItem()
+    private var changingLidSleep = false
+    private var lidDisplayObserver: LidDisplayObserver?
     /// Checkable "Show HUD" item, kept in sync with the persisted setting.
     private var hudMenuItem: NSMenuItem?
     private var infoMenuItem: NSMenuItem?
@@ -54,6 +57,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     func stop() {
+        lidDisplayObserver = nil
         visibilitySettle?.cancel()
         statusBarVisibilityTimer?.invalidate()
         statusBarVisibilityTimer = nil
@@ -62,6 +66,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     func settingsDidChange() {
+        updateMenuHelp()
         refreshHUDMenuState()
         UpdateChecker.shared.settingsChanged()
         let next = SamplingDemand.current().statusBarMetric
@@ -77,6 +82,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         let view = MenubarContentView()
+
+        let quickMenu = NSMenu()
+        quickMenu.autoenablesItems = false
+        quickMenu.delegate = self
+        lidItem.target = self
+        lidItem.action = #selector(toggleLidSleep)
+        quickMenu.addItem(lidItem)
+        view.quickMenu = quickMenu
+        refreshQuickMenu()
 
         let menu = NSMenu()
         // The update item is enabled/disabled explicitly; auto-validation can
@@ -171,6 +185,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         // paused, so there may be no later metric change to make the menu bar
         // take a fresh snapshot of the view.
         menubarView = view
+        updateMenuHelp()
         updateStatusBarTitle()
         statusItem?.view = view
         observeUpdateChecker()
@@ -376,6 +391,66 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         onVisibilityChange?()
     }
 
+    // MARK: - Quick menu
+
+    private func updateMenuHelp() {
+        let help = LocaleManager.shared.localized("Click the menu bar icon for quick actions. Right-click or Control-click for the full menu.")
+        guard menubarView?.toolTip != help else { return }
+        menubarView?.toolTip = help
+        menubarView?.setAccessibilityHelp(help)
+    }
+
+    private func refreshQuickMenu() {
+        let locale = LocaleManager.shared
+        let state = LidSleep.state
+        lidItem.title = locale.localized("Keep Awake with Lid Closed")
+        lidItem.image = menuIcon("laptopcomputer", description: lidItem.title)
+        lidItem.state = state == .on ? .on : .off
+        lidItem.isEnabled = state != .unavailable && !changingLidSleep
+        if changingLidSleep {
+            lidItem.subtitle = locale.localized("Waiting for authorization…")
+        } else {
+            switch state {
+            case .unavailable: lidItem.subtitle = locale.localized("Lid control unavailable")
+            case .off: lidItem.subtitle = locale.localized("Keep working with the display off")
+            case .on: lidItem.subtitle = locale.localized("Stays on after quitting Semono")
+            }
+        }
+        if state == .on {
+            if lidDisplayObserver == nil { lidDisplayObserver = LidDisplayObserver() }
+        } else {
+            lidDisplayObserver = nil
+        }
+    }
+
+    @objc private func toggleLidSleep() {
+        guard !changingLidSleep else { return }
+        guard let enable = LidSleep.state.toggleTarget(checked: lidItem.state == .on) else {
+            refreshQuickMenu()
+            return
+        }
+        changingLidSleep = true
+        refreshQuickMenu()
+        let locale = LocaleManager.shared
+        let prompt = enable
+            ? locale.localized("Semono will disable system sleep even with the lid open or after you quit. Keep your Mac ventilated and turn this off before packing it away.")
+            : locale.localized("Allow your Mac to sleep normally again.")
+        Task {
+            let result = await LidSleep.setEnabled(enable, prompt: prompt)
+            changingLidSleep = false
+            refreshQuickMenu()
+            if result == .failed {
+                NSApp.activate()
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = locale.localized("Could not confirm the sleep setting.")
+                alert.informativeText = locale.localized("Check the quick menu and try again with administrator privileges.")
+                alert.addButton(withTitle: locale.localized("OK"))
+                alert.runModal()
+            }
+        }
+    }
+
     // MARK: - HUD Toggle
 
     @objc private func toggleHUD() {
@@ -416,6 +491,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         // which can be dark even when the app windows and system menus are
         // light. Follow the app's effective appearance instead.
         menu.appearance = MenubarContentView.systemMenuAppearance()
+        if menu === menubarView?.quickMenu {
+            refreshQuickMenu()
+            return
+        }
         // Refresh the update entry at the last moment so a check that finished
         // while the menu was closed is reflected immediately.
         refreshMenuTitles()

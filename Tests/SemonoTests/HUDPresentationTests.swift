@@ -168,3 +168,19 @@ struct HUDPresentationTests {
         }
     }
 }
+
+@MainActor
+struct GuideExampleTests {
+    @Test func exampleValuesMatchTheGuideInBothDisplayStyles() {
+        for blocks in [false, true] {
+            let sample = GuideHUD.sample
+            let rows = HUDColumn.allCases.flatMap { $0.readings(sample, blocks: blocks) }
+            #expect(rows.count == 18)
+            #expect(!rows.contains { $0.value == "—" })
+            #expect(rows.first { $0.label == "CMP" }?.value == "2.3G")
+            #expect(rows.first { $0.label == "↓" }?.value.trimmingCharacters(in: .whitespaces) == "1.2M")
+            #expect(rows.first { $0.label == "F2" }?.value == "0")
+            #expect((rows.first?.segments != nil) == blocks)
+        }
+    }
+}

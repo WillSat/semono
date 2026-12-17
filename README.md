@@ -30,9 +30,27 @@ when a reading repeats.
 
 ## Menu bar and tools
 
+Click the menu bar icon or readout for quick actions. Right-click or
+Control-click for the full menu, including Show HUD, Settings and Quit.
+Open **User Guide → Reading the HUD** to try block display on example
+readings without changing your own HUD.
+
 - **Settings → Menu Bar** lets you pin CPU or GPU usage, power, memory, compressed memory, network traffic or a temperature. Choose the icon alone for a smaller footprint.
 - **Device Information** lets you search hardware and software details from `system_profiler`.
 - **Tools** includes live memory and temperature monitors and optional rounded bottom corners for the built-in display.
+
+### Keep Awake with Lid Closed
+
+On a MacBook, click the menu bar item and select **Keep Awake with Lid Closed**
+to keep jobs, network activity and audio running while the display sleeps.
+With no external display attached, Semono requests display sleep on lid close.
+The checkmark reflects the current macOS setting.
+
+Changing this switch requires administrator authorization. It disables system
+sleep on both battery and AC power, even with the lid open, and **stays on
+after Semono quits**. Keep the Mac ventilated. Select the item again before
+putting the Mac in a bag. To restore normal sleep without Semono, run
+`sudo pmset -a disablesleep 0` in Terminal.
 
 ## Reading the metrics
 

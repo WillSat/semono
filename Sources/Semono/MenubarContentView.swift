@@ -158,12 +158,26 @@ final class MenubarContentView: NSView {
         top.draw(at: NSPoint(x: x, y: y + cachedBottomSize.height - 1))
     }
 
+    var quickMenu: NSMenu?
+
+    func menuForClick(rightButton: Bool, modifiers: NSEvent.ModifierFlags) -> NSMenu? {
+        rightButton || modifiers.contains(.control) ? menu : quickMenu
+    }
+
     override func mouseDown(with event: NSEvent) {
-        showMenu()
+        showMenu(menuForClick(rightButton: false, modifiers: event.modifierFlags))
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        showMenu()
+        showMenu(menuForClick(rightButton: true, modifiers: event.modifierFlags))
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        showMenu(quickMenu)
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        showMenu(menu)
     }
 
     private func updateAccessibility() {
@@ -222,8 +236,9 @@ final class MenubarContentView: NSView {
     /// coordinate system, so `y = bounds.height + 5` places the menu's top
     /// edge just beneath the item (`.zero` would anchor it over the item
     /// itself and left-align it instead of centering under the readout).
-    private func showMenu() {
-        guard let menu else { return }
+    @discardableResult
+    private func showMenu(_ menu: NSMenu?) -> Bool {
+        guard let menu else { return false }
         // Activating the accessory app before the menu opens keeps its
         // programmatic menu items rendered as enabled (Settings, Check for
         // Updates) instead of the inactive-app dimming.
@@ -232,7 +247,7 @@ final class MenubarContentView: NSView {
         // the current system appearance here as well; otherwise the first
         // open after a light/dark switch uses the previous theme.
         menu.appearance = Self.systemMenuAppearance()
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 5), in: self)
+        return menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 5), in: self)
     }
 
     /// A concrete appearance from the current effective appearance. Reusing
