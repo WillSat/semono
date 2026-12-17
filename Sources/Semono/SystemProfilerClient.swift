@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 enum SystemProfilerError: LocalizedError {
     case launchFailed(String)
@@ -84,6 +85,7 @@ enum SystemProfilerClient {
 private final class SystemProfilerProcess: @unchecked Sendable {
     private let process = Process()
     private let output = Pipe()
+    private let cancellation = Pipe()
     private let lock = NSLock()
     private var cancelled = false
     private var started = false
@@ -104,9 +106,16 @@ private final class SystemProfilerProcess: @unchecked Sendable {
         }
         lock.withLock {
             started = true
-            if cancelled, process.isRunning { process.terminate() }
+            if cancelled { terminateLocked() }
         }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let data: Data
+        do {
+            data = try readOutput()
+        } catch {
+            cancel()
+            process.waitUntilExit()
+            throw error
+        }
         process.waitUntilExit()
         guard !lock.withLock({ cancelled }) else { throw CancellationError() }
         guard process.terminationStatus == 0 else {
@@ -115,10 +124,46 @@ private final class SystemProfilerProcess: @unchecked Sendable {
         return data
     }
 
+    // A descendant may still hold stdout after the profiler exits. A
+    // second pipe interrupts the blocking wait on cancellation, even then.
+    private func readOutput() throws -> Data {
+        let fd = output.fileHandleForReading.fileDescriptor
+        let cancelFD = cancellation.fileHandleForReading.fileDescriptor
+        var sources = [pollfd(fd: fd, events: Int16(POLLIN), revents: 0),
+                       pollfd(fd: cancelFD, events: Int16(POLLIN), revents: 0)]
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        var data = Data()
+        while true {
+            if Darwin.poll(&sources, 2, -1) < 0 {
+                if errno == EINTR { continue }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            if sources[1].revents != 0 { throw CancellationError() }
+            let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+            if count == 0 { return data }
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            data.append(contentsOf: buffer.prefix(count))
+        }
+    }
+
     func cancel() {
         lock.withLock {
+            guard !cancelled else { return }
             cancelled = true
-            if started, process.isRunning { process.terminate() }
+            try? cancellation.fileHandleForWriting.close()
+            if started { terminateLocked() }
+        }
+    }
+
+    private func terminateLocked() {
+        guard process.isRunning else { return }
+        process.terminate()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(300)) { [weak self] in
+            guard let self, process.isRunning else { return }
+            Darwin.kill(process.processIdentifier, SIGKILL)
         }
     }
 }

@@ -1,4 +1,6 @@
 import Combine
+import Foundation
+import ServiceManagement
 import Testing
 @testable import Semono
 
@@ -20,6 +22,33 @@ struct SettingsStoreTests {
         #expect(SettingsStore.Defaults.launchAtLogin)
         #expect(SettingsStore.Defaults.showHUD)
         #expect(SettingsStore.Defaults.autoUpdateCheck)
+    }
+
+    @Test @MainActor func resetClearsCurrentAndLegacyToolPreferences() throws {
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        for key in ["screenCornersEnabled", "screenCornerMode", "screenCornerRadius", "screenCornerCurvature",
+                    "screenCornersShowInFullScreen", "memoryMonitorRefreshInterval", "memoryDetailRefreshInterval"] {
+            defaults.set(1, forKey: key)
+        }
+        defaults.set(true, forKey: "hasShownFirstRunGuide")
+        SettingsStore.resetTools(in: defaults)
+        #expect(defaults.persistentDomain(forName: name)?.keys.sorted() == ["hasShownFirstRunGuide"])
+    }
+
+    @Test @MainActor func loginChangeUsesActualStatusEvenOnFailure() throws {
+        let store = SettingsStore.shared
+        let old = store.launchAtLogin
+        defer { store.launchAtLogin = old }
+        enum Failure: Error { case rejected }
+        store.launchAtLogin = true
+        #expect(throws: Failure.self) {
+            try store.setLaunchAtLogin(true, status: { .notRegistered }, change: { _ in throw Failure.rejected })
+        }
+        #expect(!store.launchAtLogin)
+        try store.setLaunchAtLogin(true, status: { .enabled }, change: { _ in Issue.record("Duplicate registration") })
+        #expect(store.launchAtLogin)
     }
 
     @Test func refreshOptionsAreOrdered() {

@@ -23,13 +23,20 @@ final class MenubarContentView: NSView {
     var isChecking = false {
         didSet {
             guard isChecking != oldValue else { return }
-            if isChecking {
+            if isChecking && !suspended {
                 startSpinning()
             } else {
                 stopSpinning()
             }
             needsDisplay = true
             updateAccessibility()
+        }
+    }
+
+    var suspended = false {
+        didSet {
+            if suspended { stopSpinning() }
+            else if isChecking { startSpinning() }
         }
     }
 

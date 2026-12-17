@@ -54,12 +54,14 @@ final class UpdateChecker: ObservableObject {
 
     private var started = false
     private var dailyTimer: Timer?
+    private var automaticCheck: Task<Void, Never>?
+    private let automaticEnabled: () -> Bool
+    private let retryDelay: Duration
     private var retryTask: Task<Void, Never>?
 
     private static let lastCheckKey = "updateLastCheckDate"
     private static let availableVersionKey = "updateAvailableVersion"
     private static let availableURLKey = "updateAvailableURL"
-    private static let retryDelay: Duration = .seconds(600)
 
     var isChecking: Bool {
         if case .checking = state { return true }
@@ -74,8 +76,12 @@ final class UpdateChecker: ObservableObject {
     init(
         session: URLSession = .shared,
         releasesURL: URL? = nil,
-        currentVersion: String? = nil
+        currentVersion: String? = nil,
+        automaticEnabled: @escaping () -> Bool = { SettingsStore.shared.autoUpdateCheck },
+        retryDelay: Duration = .seconds(600)
     ) {
+        self.automaticEnabled = automaticEnabled
+        self.retryDelay = retryDelay
         self.session = session
         self.releasesURL = releasesURL
             ?? URL(string: "https://api.github.com/repos/WillSat/semono/releases/latest")!
@@ -97,7 +103,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     func settingsChanged() {
-        if SettingsStore.shared.autoUpdateCheck {
+        if automaticEnabled() {
             startDailyTimer()
             if shouldCheckToday && !hasUpdate && !isChecking && retryTask == nil {
                 checkForUpdates(manual: false)
@@ -105,6 +111,11 @@ final class UpdateChecker: ObservableObject {
         } else {
             dailyTimer?.invalidate()
             dailyTimer = nil
+            if let automaticCheck {
+                automaticCheck.cancel()
+                self.automaticCheck = nil
+                state = .idle
+            }
             retryTask?.cancel()
             retryTask = nil
         }
@@ -115,16 +126,31 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func check(manual: Bool, retry: Bool) {
-        guard !isChecking else { return }
+        guard !isChecking, manual || automaticEnabled() else { return }
         state = .checking
-        Task { @MainActor in
+        let task = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            let result: Result<GitHubRelease, Error>
             do {
-                let release = try await fetchLatestRelease()
-                finishSuccess(release, manual: manual)
+                result = .success(try await fetchLatestRelease())
             } catch {
-                finishFailure(manual: manual, retry: retry)
+                result = .failure(error)
+            }
+            // A cancelled request must not overwrite a newer manual check.
+            guard !Task.isCancelled else { return }
+            if !manual {
+                automaticCheck = nil
+                guard automaticEnabled() else {
+                    state = .idle
+                    return
+                }
+            }
+            switch result {
+            case .success(let release): finishSuccess(release, manual: manual)
+            case .failure: finishFailure(manual: manual, retry: retry)
             }
         }
+        if !manual { automaticCheck = task }
     }
 
     func openRelease() {
@@ -144,7 +170,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func dailyTimerFired() {
-        guard SettingsStore.shared.autoUpdateCheck,
+        guard automaticEnabled(),
               shouldCheckToday,
               !hasUpdate,
               !isChecking,
@@ -181,9 +207,10 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func scheduleRetryAfterFailure() {
+        guard automaticEnabled() else { return }
         retryTask?.cancel()
         retryTask = Task { @MainActor in
-            try? await Task.sleep(for: Self.retryDelay)
+            try? await Task.sleep(for: retryDelay)
             guard !Task.isCancelled else { return }
             retryTask = nil
             check(manual: false, retry: true)

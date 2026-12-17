@@ -34,6 +34,9 @@ struct SamplingPolicyTests {
     @Test func probeOnlyWhenVisibilityChangesDemand() {
         var demand = SamplingDemand(statusBarMetric: .icon)
         #expect(!StatusBarVisibility.affectsSampling(hudVisible: false, demand: demand))
+        demand.statusBarMetric = .cpuTemperature
+        #expect(!StatusBarVisibility.affectsSampling(hudVisible: false, demand: demand, monitoringTemperature: true))
+        #expect(StatusBarVisibility.affectsSampling(hudVisible: false, demand: demand))
         demand.statusBarMetric = .memory
         #expect(StatusBarVisibility.affectsSampling(hudVisible: false, demand: demand))
         #expect(!StatusBarVisibility.affectsSampling(hudVisible: true, demand: demand))
@@ -53,6 +56,112 @@ struct SamplingCoordinatorTests {
             try await Task.sleep(for: .milliseconds(5))
         }
         try #require(await condition())
+    }
+
+    @Test func onlySlowMetricsDoNotWakeAtTheFastHUDInterval() async throws {
+        let log = ReadLog()
+        let loop = SamplingCoordinator(shutdown: {}) { _, flags in
+            await log.record(flags)
+            return .init(powerUsage: 8, fans: .init("1 1200 na"))
+        }
+        defer { loop.stop() }
+        let slow = SamplingDemand(computeColumn: false, temperatureColumn: false, fanColumn: true,
+                                  memoryColumn: false, storageColumn: false, networkColumn: false,
+                                  statusBarMetric: .pwr)
+        loop.configure(scope: .full, demand: slow, interval: 0.1)
+        try await waitFor { loop.snapshot.powerUsage == 8 }
+        try await Task.sleep(for: .milliseconds(360))
+        #expect(await log.calls.count == 1)
+        loop.configure(scope: .statusBarOnly, demand: slow, interval: 0.1)
+        try await waitFor { loop.snapshot.fans.count == nil }
+        #expect(loop.snapshot.powerUsage == 8)
+        #expect(await log.calls.count == 1)
+    }
+
+    @Test func fastTicksKeepSlowReadingsUntilTheirNextAttempt() async throws {
+        let loop = SamplingCoordinator(shutdown: {}) { _, flags in
+            .init(cpuUsage: flags.collectPower ? 0.1 : 0.2,
+                  powerUsage: flags.collectPower ? 6 : nil,
+                  fans: flags.collectFans ? .init("1 900 na") : .init())
+        }
+        defer { loop.stop() }
+        let demand = SamplingDemand(temperatureColumn: false, fanColumn: true,
+                                    storageColumn: false, networkColumn: false)
+        loop.configure(scope: .full, demand: demand, interval: 0.1)
+        try await waitFor { loop.snapshot.cpuUsage == 0.2 }
+        #expect(loop.snapshot.powerUsage == 6)
+        #expect(loop.snapshot.fans.firstRPM == 900)
+
+        let both = Sampler.Flags.forTick(scope: .full, demand: demand)
+        let first = ContinuousClock.now
+        let schedule = SamplingSchedule(sampled: both, lastPower: first, lastFans: first)
+        let before = schedule.due(both, at: first + .milliseconds(1999), regularDue: true, temperatureInterval: 3)
+        #expect(before.helperCommand == "gpu")
+        #expect(!before.collectFans)
+        let due = schedule.due(both, at: first + .seconds(2), regularDue: true, temperatureInterval: 3)
+        #expect(due == both)
+        var frame = loop.snapshot
+        frame.merge(.init(), for: due)
+        #expect(frame.powerUsage == nil && frame.fans.firstRPM == nil)
+    }
+
+    @Test func changingToolsAndNetworkDoesNotRepeatOtherReads() async throws {
+        let log = ReadLog()
+        let loop = SamplingCoordinator(shutdown: {}) { _, flags in
+            await log.record(flags)
+            return .init(cpuUsage: flags.collectCPU ? 0.54 : nil,
+                         networkType: flags.collectNetwork ? "WiFi" : nil,
+                         temperatures: flags.temperature == nil ? .init() : .init("Tp00=45"))
+        }
+        defer { loop.stop() }
+        var demand = SamplingDemand(storageColumn: false)
+        loop.configure(scope: .full, demand: demand, interval: 100)
+        try await waitFor { loop.snapshot.cpuUsage == 0.54 }
+        for open in [true, false, true, false] {
+            loop.setTemperatureMonitorVisible(open)
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        #expect(await log.calls.count == 1)
+        loop.networkPathChanged()
+        try await waitFor { await log.calls.count >= 2 }
+        let networkOnly = Sampler.Flags.forTick(scope: .statusBarOnly, demand: .init(statusBarMetric: .network))
+        #expect(await log.calls.last == networkOnly)
+        #expect(loop.snapshot.cpuUsage == 0.54)
+        #expect(loop.snapshot.temperatures[.cpu] == 45)
+        demand.temperatureColumn = false
+        loop.configure(scope: .full, demand: demand, interval: 100)
+        try await waitFor { loop.snapshot.temperatures[.cpu] == nil }
+        loop.setTemperatureMonitorVisible(true)
+        try await waitFor { loop.snapshot.temperatures[.cpu] == 45 }
+        var temperatureOnly = Sampler.Flags.none
+        temperatureOnly.temperature = .all
+        #expect(await log.calls.last == temperatureOnly)
+        #expect(loop.snapshot.networkType == "WiFi")
+        #expect(loop.snapshot.cpuUsage == 0.54)
+    }
+
+    @Test func displaySleepStopsToolsAndRestoresCurrentDemand() async throws {
+        var shutdowns = 0
+        let log = ReadLog()
+        let loop = SamplingCoordinator(shutdown: { shutdowns += 1 }) { _, flags in
+            await log.record(flags)
+            return .init(gpuUsage: flags.collectGPU ? 0.42 : nil, cpuUsage: flags.collectCPU ? 0.7 : nil)
+        }
+        defer { loop.stop() }
+        loop.configure(scope: .statusBarOnly, demand: gpu, interval: 0.1)
+        loop.setTemperatureMonitorVisible(true)
+        try await waitFor { loop.snapshot.gpuUsage == 0.42 }
+        loop.setSuspended(true)
+        #expect(shutdowns == 1)
+        #expect(loop.snapshot == .init())
+        loop.configure(scope: .statusBarOnly, demand: cpu, interval: 0.1)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(await log.calls.count == 1)
+        loop.setSuspended(false)
+        try await waitFor { loop.snapshot.cpuUsage == 0.7 }
+        #expect(loop.snapshot.gpuUsage == nil)
+        #expect(await log.calls.last?.temperature == .all)
+        #expect(PointerMonitor.interval == 0.1)
     }
 
     @Test func changingScopeRejectsAnInFlightReading() async throws {
@@ -127,4 +236,9 @@ private actor ReadCount {
         value += 1
         return value
     }
+}
+
+private actor ReadLog {
+    private(set) var calls = [Sampler.Flags]()
+    func record(_ flags: Sampler.Flags) { calls.append(flags) }
 }

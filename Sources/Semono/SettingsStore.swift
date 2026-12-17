@@ -130,15 +130,52 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    func resetToDefaults() {
-        if Defaults.launchAtLogin {
-            try? SMAppService.mainApp.register()
-        } else if launchAtLogin {
-            try? SMAppService.mainApp.unregister()
+    private var loginSync: Task<Void, Never>?
+
+    func syncLoginItemState() {
+        loginSync?.cancel()
+        loginSync = Task {
+            let enabled = await Task.detached(priority: .utility) {
+                SMAppService.mainApp.status == .enabled
+            }.value
+            guard !Task.isCancelled else { return }
+            if launchAtLogin != enabled { launchAtLogin = enabled }
         }
+    }
+
+    /// Only explicit user actions touch the login service. A status sync or
+    /// rollback must never register or unregister the app a second time.
+    func setLaunchAtLogin(_ enabled: Bool,
+                          status: () -> SMAppService.Status = { SMAppService.mainApp.status },
+                          change: (Bool) throws -> Void = { enabled in
+                              if enabled { try SMAppService.mainApp.register() }
+                              else { try SMAppService.mainApp.unregister() }
+                          }) throws {
+        loginSync?.cancel()
+        let current = status()
+        let registered = current == .enabled || current == .requiresApproval
+        guard enabled != registered else {
+            launchAtLogin = current == .enabled
+            return
+        }
+        defer { launchAtLogin = status() == .enabled }
+        try change(enabled)
+    }
+
+    nonisolated static let memoryIntervalKey = "memoryMonitorRefreshInterval"
+    nonisolated static let legacyMemoryIntervalKey = "memoryDetailRefreshInterval"
+
+    static func resetTools(in defaults: UserDefaults) {
+        for key in [ScreenCornerSettings.enabledKey, ScreenCornerSettings.modeKey,
+                    ScreenCornerSettings.radiusKey, ScreenCornerSettings.curvatureKey,
+                    ScreenCornerSettings.showInFullScreenKey, memoryIntervalKey, legacyMemoryIntervalKey] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    func resetToDefaults() throws {
         refreshInterval = Defaults.refreshInterval
         refreshCustomSeconds = Defaults.refreshCustomSeconds
-        launchAtLogin = Defaults.launchAtLogin
         backgroundOpacity = Defaults.backgroundOpacity
         hudTheme = Defaults.hudTheme
         hudCorner = Defaults.hudCorner
@@ -160,5 +197,7 @@ final class SettingsStore: ObservableObject {
         useContinuousColors = Defaults.useContinuousColors
         autoUpdateCheck = Defaults.autoUpdateCheck
         appLanguage = Defaults.appLanguage
+        Self.resetTools(in: .standard)
+        try setLaunchAtLogin(Defaults.launchAtLogin)
     }
 }

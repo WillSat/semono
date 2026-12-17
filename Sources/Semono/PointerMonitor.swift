@@ -9,6 +9,16 @@ final class PointerMonitor {
     var hud: ((NSPoint) -> Void)? { didSet { configure() } }
     var corners: ((NSPoint) -> Void)? { didSet { configure() } }
 
+    static let interval: TimeInterval = 0.1
+    var suspended = false {
+        didSet {
+            configure()
+            if !suspended, hud != nil || corners != nil {
+                tick(fallback: false)
+            }
+        }
+    }
+
     private var global: Any?
     private var local: Any?
     private var timer: Timer?
@@ -17,7 +27,7 @@ final class PointerMonitor {
     private var pending = false
 
     private func configure() {
-        guard hud != nil || corners != nil else {
+        guard !suspended, hud != nil || corners != nil else {
             stopListening()
             timer?.invalidate()
             timer = nil
@@ -39,7 +49,7 @@ final class PointerMonitor {
         // If event monitoring is unavailable, preserve hover behavior.
         if global == nil || local == nil {
             stopListening()
-            startTimer(interval: 0.1, fallback: true)
+            startTimer(fallback: true)
         }
     }
 
@@ -60,13 +70,14 @@ final class PointerMonitor {
             guard global != nil || local != nil else { return }
             stopListening()
             lastMove = .now
-            startTimer(interval: corners == nil ? 0.05 : 1.0 / 30, fallback: false)
+            startTimer(fallback: false)
             tick(fallback: false)
         }
     }
 
-    private func startTimer(interval: TimeInterval, fallback: Bool) {
-        let next = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+    private func startTimer(fallback: Bool) {
+        let interval = Self.interval
+        let next = Timer(fire: Date(timeIntervalSinceNow: interval), interval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick(fallback: fallback) }
         }
         next.tolerance = interval * 0.15

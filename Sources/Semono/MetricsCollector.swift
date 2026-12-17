@@ -98,9 +98,28 @@ struct Sampler: Sendable {
             }
         }
 
+        static let none = forTick(scope: .none, demand: SamplingDemand())
+
+        var hasFastReadings: Bool {
+            collectGPU || collectCPU || collectMemory || collectSwap || collectStorage || collectNetwork || collectThermal
+        }
+
+        /// Newly enabled groups can be sampled without moving the next shared tick.
+        func subtracting(_ other: Flags) -> Flags {
+            Flags(collectGPU: collectGPU && !other.collectGPU,
+                  collectCPU: collectCPU && !other.collectCPU,
+                  collectMemory: collectMemory && !other.collectMemory,
+                  collectSwap: collectSwap && !other.collectSwap,
+                  collectPower: collectPower && !other.collectPower,
+                  collectStorage: collectStorage && !other.collectStorage,
+                  collectNetwork: collectNetwork && !other.collectNetwork,
+                  collectThermal: collectThermal && !other.collectThermal,
+                  collectFans: collectFans && !other.collectFans,
+                  temperature: temperature == other.temperature ? nil : temperature)
+        }
+
         var isEmpty: Bool {
-            !collectGPU && !collectCPU && !collectMemory && !collectSwap && !collectPower
-                && !collectStorage && !collectNetwork && !collectThermal && !collectFans && temperature == nil
+            !hasFastReadings && !collectPower && !collectFans && temperature == nil
         }
 
         /// One tick's work. Every flag is justified by something actually on
@@ -143,6 +162,36 @@ struct Sampler: Sendable {
         var thermalState: Int?
         var temperatures = TemperatureReadings()
         var fans = FanReadings()
+
+        /// Copy even nil results for attempted reads. Only skipped readings
+        /// retain their previous values.
+        mutating func merge(_ sample: Sample, for flags: Flags) {
+            if flags.collectCPU { cpuUsage = sample.cpuUsage }
+            if flags.collectGPU { gpuUsage = sample.gpuUsage }
+            if flags.collectPower { powerUsage = sample.powerUsage }
+            if flags.collectFans { fans = sample.fans }
+            if flags.collectThermal { thermalState = sample.thermalState }
+            if flags.temperature != nil { temperatures = sample.temperatures }
+            if flags.collectMemory {
+                memoryUsage = sample.memoryUsage
+                compressedBytes = sample.compressedBytes
+                compressedRatio = sample.compressedRatio
+            }
+            if flags.collectSwap {
+                swapBytes = sample.swapBytes
+                swapRatio = sample.swapRatio
+            }
+            if flags.collectStorage {
+                diskReadSpeed = sample.diskReadSpeed
+                diskWriteSpeed = sample.diskWriteSpeed
+            }
+            if flags.collectNetwork {
+                networkType = sample.networkType
+                wifiRSSI = sample.wifiRSSI
+                downloadSpeed = sample.downloadSpeed
+                uploadSpeed = sample.uploadSpeed
+            }
+        }
     }
 
     // Slow-moving readings are cached and refreshed on longer intervals. All
@@ -166,8 +215,6 @@ struct Sampler: Sendable {
     private var cachedInterfaceName: String?
     private var swapCacheTime: UInt64 = 0
     private var cachedSwap: (UInt64?, Double?) = (nil, nil)
-    private var fanCacheTime: UInt64 = 0
-    private var cachedFans = FanReadings()
 
     /// Discard only interrupted measurements. A continuously visible CPU
     /// or network readout should not flash a dash when another column changes.
@@ -176,7 +223,6 @@ struct Sampler: Sendable {
         if !flags.collectStorage { hasPrevDisk = false }
         if !flags.collectNetwork { invalidateConnectionCache() }
         if !flags.collectSwap { swapCacheTime = 0 }
-        if !flags.collectFans { fanCacheTime = 0 }
     }
 
     /// Forces the next network sample to re-resolve the primary interface
@@ -217,12 +263,8 @@ struct Sampler: Sendable {
             guard !Task.isCancelled else { return Sample() }
         }
         if flags.collectFans {
-            if Self.intervalElapsed(now: now, since: fanCacheTime, interval: 2_000_000_000) {
-                cachedFans = FanReadings(await StatsHelper.shared.query("fans"))
-                guard !Task.isCancelled else { return Sample() }
-                fanCacheTime = now
-            }
-            s.fans = cachedFans
+            s.fans = FanReadings(await StatsHelper.shared.query("fans"))
+            guard !Task.isCancelled else { return Sample() }
         }
         if flags.collectCPU { s.cpuUsage = readCPU() }
         // Both readouts come from the same host_statistics64 snapshot.

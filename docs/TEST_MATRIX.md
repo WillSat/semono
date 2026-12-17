@@ -41,6 +41,10 @@ only real hardware and Spaces can exercise.
   Change the font, theme and display scale and check for stale cached readings.
 - Enable Hide When Near and Screen Corners together. After the pointer rests,
   move it into and out of the HUD, including during a drag and across Spaces.
+  Confirm both features share one 100 ms timer during movement and the timer
+  stops after the pointer rests when event monitoring is available.
+- Adjust opacity while the readings stay constant. The background and border
+  should change without rebuilding the labels or value layers.
 - Compare CPU time and wakeups at the same interval and with identical columns.
   At 2 seconds the HUD shares every second tick with temperature sampling.
   The open Temperature Monitor retains its independent 3-second cadence.
@@ -65,6 +69,16 @@ only real hardware and Spaces can exercise.
 
 ## Refresh gating
 
+- Put the displays to sleep while keeping the Mac awake. Check that the
+  helper exits, memory and temperature tools stop sampling, and the pointer
+  timer and menu bar probes stop. Check that a background system wake leaves
+  sampling paused until the displays wake. Verify fresh CPU, disk and network
+  baselines after wake.
+- With a 0.10 s refresh interval, check power alone and then fans alone.
+  Each should issue just one helper request in the first 1.95 seconds.
+  With Compute enabled, GPU should still update on the faster ticks.
+- At a 100 s interval, open and close Temperature Monitor several times and
+  change network paths. Unrelated HUD readings should keep their deadlines.
 - HUD hidden, menu bar metric CPU: only CPU is read. GPU/disk stay dashes and
   no `stats_helper` read is issued.
 - Hide the HUD with an icon-only menu bar. Sampling stops immediately and
@@ -77,7 +91,9 @@ only real hardware and Spaces can exercise.
   both disk fields unavailable. Enable storage to switch to `all`.
 - With the HUD visible and the menu bar metric covered by a HUD column,
   verify that there is no periodic menu bar window-list scan. Repeat with
-  an icon-only menu bar and the HUD hidden.
+  an icon-only menu bar and the HUD hidden. With a standalone metric,
+  verify immediate response to Space and occlusion events and a five-second
+  fallback probe when idle.
 - Enable both corner masks and Hide When Near. Check both hide and restore
   distances, click-through behavior, stationary pointer after moving the HUD,
   and recovery after switching Spaces.
@@ -165,6 +181,15 @@ only real hardware and Spaces can exercise.
 - With multiple GUI apps and many background tasks, verify the top ten
   regular apps are ranked by physical footprint, with RSS as a fallback.
   No `ps` subprocess should run. Close Tools and verify refreshes stop.
+
+## Preferences and updates
+
+- Restore defaults after customizing screen corners and the memory tool.
+  Confirm both tools reset and the login toggle reflects the system status
+  even if registration fails.
+- Turn off automatic updates during a pending check and during a retry
+  delay. Confirm neither case starts another request. Manual checks should
+  still work.
 
 ## Release
 

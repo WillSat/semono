@@ -65,7 +65,8 @@ enum MenuBarProbe {
 }
 
 extension StatusBarVisibility {
-    static func affectsSampling(hudVisible: Bool, demand: SamplingDemand) -> Bool {
+    static func affectsSampling(hudVisible: Bool, demand: SamplingDemand, monitoringTemperature: Bool = false) -> Bool {
+        if monitoringTemperature, TemperatureDemand(metric: demand.statusBarMetric) != nil { return false }
         let withBar = SamplingScope.resolve(hudVisible: hudVisible, statusBarVisible: true)
         let withoutBar = SamplingScope.resolve(hudVisible: hudVisible, statusBarVisible: false)
         return Sampler.Flags.forTick(scope: withBar, demand: demand)

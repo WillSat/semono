@@ -1,5 +1,4 @@
 import SwiftUI
-import ServiceManagement
 import Foundation
 
 /// One page of the settings window. The sidebar groups these the same way the
@@ -88,10 +87,14 @@ struct SettingsView: View {
     @State private var selection: SettingsSection? = SettingsView.initialSection
     @State private var showLoginError = false
     @State private var loginErrorMessage = ""
-    /// Guards the launch-at-login toggle against its own failure rollback:
-    /// when registration fails the toggle is reverted, and the change fired
-    /// by that revert must not run the register/unregister flow again.
-    @State private var pendingLoginChange: Bool?
+
+    private func updateLoginItem(_ operation: () throws -> Void) {
+        do { try operation() }
+        catch {
+            loginErrorMessage = error.localizedDescription
+            showLoginError = true
+        }
+    }
 
     private func t(_ key: String) -> String { locale.localized(key) }
 
@@ -381,7 +384,7 @@ struct SettingsView: View {
                     HStack(spacing: 10) {
                         Slider(value: $settings.backgroundOpacity, in: 0.0...1.0, step: 0.05)
                             .frame(width: 190)
-                        Text("\(Int(settings.backgroundOpacity * 100))%")
+                        Text("\(MetricFormat.percent(settings.backgroundOpacity))%")
                             .font(.system(.callout, design: .monospaced))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -535,31 +538,11 @@ struct SettingsView: View {
                 SettingsToggleRow(
                     title: t("Launch at Login"),
                     description: t("Start Semono when you log in."),
-                    isOn: $settings.launchAtLogin
+                    isOn: Binding(
+                        get: { settings.launchAtLogin },
+                        set: { enabled in updateLoginItem { try settings.setLaunchAtLogin(enabled) } }
+                    )
                 )
-                .onChange(of: settings.launchAtLogin) { _, newValue in
-                    guard pendingLoginChange != newValue else { return }
-                    pendingLoginChange = newValue
-                    do {
-                        if newValue {
-                            try SMAppService.mainApp.register()
-                        } else {
-                            try SMAppService.mainApp.unregister()
-                        }
-                        pendingLoginChange = nil
-                    } catch {
-                        // Registration is rejected on ad-hoc-signed builds;
-                        // revert the toggle to the real status and surface the
-                        // failure instead of staying silent. (SMAppService
-                        // errors are cryptic SMAppServiceErrorDomain codes,
-                        // hence the hint in the alert.)
-                        let status = SMAppService.mainApp.status == .enabled
-                        pendingLoginChange = status
-                        settings.launchAtLogin = status
-                        loginErrorMessage = error.localizedDescription
-                        showLoginError = true
-                    }
-                }
             }
 
             SettingsCard(title: t("Language"), icon: "globe") {
@@ -617,7 +600,7 @@ struct SettingsView: View {
                     description: t("Reset every preference, including the HUD position.")
                 ) {
                     Button {
-                        settings.resetToDefaults()
+                        updateLoginItem { try settings.resetToDefaults() }
                     } label: {
                         Label(t("Restore Defaults"), systemImage: "arrow.counterclockwise")
                     }

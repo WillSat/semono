@@ -123,7 +123,7 @@ enum StatusBarMetric: String, CaseIterable, Identifiable {
 
     @MainActor
     private func percentReadout(label: String, value: Double?) -> StatusBarReadout {
-        let text = value.map { "\(Int($0 * 100))%" } ?? "—"
+        let text = value.map { "\(MetricFormat.percent($0))%" } ?? "—"
         return StatusBarReadout(top: label, bottom: text, accessibility: "\(label), \(text)")
     }
 

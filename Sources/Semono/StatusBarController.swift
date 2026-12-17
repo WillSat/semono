@@ -28,6 +28,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     /// Spaces). A light visibility probe is what lets sampling stop then, and
     /// start again when the bar is revealed.
     private var statusBarVisibilityTimer: Timer?
+    private var visibilitySettle: Task<Void, Never>?
     private var lastStatusBarVisible: Bool?
     /// Minimum status bar item width so the readout stays comfortably clickable.
     private static let statusBarMinWidth: CGFloat = 28
@@ -42,17 +43,18 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .merge(with: NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.probeVisibility() }
+            .sink { [weak self] _ in self?.visibilityEvent() }
             .store(in: &cancellables)
         if let window = menubarView?.window {
             NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification, object: window)
                 .receive(on: RunLoop.main)
-                .sink { [weak self] _ in self?.probeVisibility() }
+                .sink { [weak self] _ in self?.visibilityEvent() }
                 .store(in: &cancellables)
         }
     }
 
     func stop() {
+        visibilitySettle?.cancel()
         statusBarVisibilityTimer?.invalidate()
         statusBarVisibilityTimer = nil
         cancellables.removeAll()
@@ -337,18 +339,33 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         guard needsProbe else {
             statusBarVisibilityTimer?.invalidate()
             statusBarVisibilityTimer = nil
+            visibilitySettle?.cancel()
+            visibilitySettle = nil
             lastStatusBarVisible = nil
             return true
         }
         if statusBarVisibilityTimer == nil {
             lastStatusBarVisible = isStatusBarVisible()
-            let timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            let timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.probeVisibility() }
             }
-            timer.tolerance = 0.25
+            timer.tolerance = 1
             statusBarVisibilityTimer = timer
         }
         return lastStatusBarVisible ?? true
+    }
+
+    /// Space changes may arrive before the menu bar finishes sliding.
+    /// Probe immediately and once after the transition. The repeating timer
+    /// only covers auto-hide transitions for which AppKit sends no event.
+    private func visibilityEvent() {
+        guard statusBarVisibilityTimer != nil else { return }
+        probeVisibility()
+        visibilitySettle?.cancel()
+        visibilitySettle = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            self?.probeVisibility()
+        }
     }
 
     private func probeVisibility() {

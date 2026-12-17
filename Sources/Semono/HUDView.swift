@@ -71,6 +71,16 @@ final class HUDView: NSView {
 
     func configure(_ next: HUDStyle) {
         guard next != style else { return }
+        // Opacity belongs to the panel. Dragging its slider should leave
+        // labels, glyphs and the cached bitmaps intact.
+        style.opacity = next.opacity
+        if next == style {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            updatePanelColors()
+            CATransaction.commit()
+            return
+        }
         style = next
         font = Self.numberFont(next)
         labelFont = .monospacedSystemFont(ofSize: 8 * next.scale, weight: .medium)
@@ -93,6 +103,13 @@ final class HUDView: NSView {
         rebuild()
     }
 
+    private func updatePanelColors() {
+        let ink = style.light ? NSColor.black : NSColor.white
+        panel.borderColor = ink.withAlphaComponent(0.16 * style.opacity).cgColor
+        let fill = NSColor(hex: style.light ? 0xF8FAFE : 0x10141D)
+        panel.backgroundColor = fill.withAlphaComponent(style.opacity).cgColor
+    }
+
     private func rebuild() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -103,10 +120,7 @@ final class HUDView: NSView {
         panel.contentsScale = pixelScale
         panel.isHidden = style.columns.isEmpty
         panel.borderWidth = 1 / pixelScale
-        let ink = style.light ? NSColor.black : NSColor.white
-        panel.borderColor = ink.withAlphaComponent(0.16 * style.opacity).cgColor
-        let fill = NSColor(hex: style.light ? 0xF8FAFE : 0x10141D)
-        panel.backgroundColor = fill.withAlphaComponent(style.opacity).cgColor
+        updatePanelColors()
         cells.removeAll(keepingCapacity: true)
         var x = style.inset
         for column in style.columns {

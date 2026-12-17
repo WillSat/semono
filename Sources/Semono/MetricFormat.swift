@@ -3,6 +3,12 @@ import Foundation
 /// Shared HUD formatting. Values are padded to a fixed field width so the
 /// columns do not jitter when a digit count changes.
 enum MetricFormat {
+    /// Round after scaling so an exact device reading like 29% survives
+    /// the conversion to a fraction and back.
+    static func percent(_ fraction: Double) -> Int {
+        Int((min(1, max(0, fraction)) * 100).rounded())
+    }
+
     // MARK: HUD (fixed width)
 
     /// Compressed memory and swap, right-aligned in a four-character field.

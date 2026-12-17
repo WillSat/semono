@@ -167,8 +167,8 @@ final class ScreenCornerOverlayController {
             curvature: curvature
         )
         if createdWindows || showsInFullScreen || leftWindow?.isOnActiveSpace == true {
-            leftWindow?.orderFrontRegardless()
-            rightWindow?.orderFrontRegardless()
+            if leftWindow?.isVisible == false { leftWindow?.orderFrontRegardless() }
+            if rightWindow?.isVisible == false { rightWindow?.orderFrontRegardless() }
             startHoverTracking()
         } else {
             leftWindow?.orderOut(nil)
@@ -178,6 +178,7 @@ final class ScreenCornerOverlayController {
     }
 
     private func removeOverlays() {
+        guard leftWindow != nil || rightWindow != nil else { return }
         stopHoverTracking()
         membershipSettleTask?.cancel()
         membershipSettleTask = nil

@@ -138,15 +138,6 @@ struct ScreenCornersToolView: View {
             RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5))
         }
-        .onAppear {
-            ScreenCornerOverlayController.shared.start()
-            ScreenCornerOverlayController.shared.refresh()
-        }
-        .onChange(of: enabled) { _, _ in syncOverlay() }
-        .onChange(of: modeRawValue) { _, _ in syncOverlay() }
-        .onChange(of: radius) { _, _ in syncOverlay() }
-        .onChange(of: curvature) { _, _ in syncOverlay() }
-        .onChange(of: showInFullScreen) { _, _ in syncOverlay() }
     }
 
     private func sliderRow(
@@ -177,9 +168,5 @@ struct ScreenCornersToolView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-
-    private func syncOverlay() {
-        ScreenCornerOverlayController.shared.refresh()
     }
 }

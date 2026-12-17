@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import ServiceManagement
 import Combine
 import os
 
@@ -10,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var hud = HUDWindowController(metrics: metrics)
     private lazy var statusBar = StatusBarController(metrics: metrics)
     private var cancellables = Set<AnyCancellable>()
+    private var screensAsleep = false
+    private var systemAsleep = false
     private var wakeObservers: [NSObjectProtocol] = []
     private static let firstRunGuideKey = "hasShownFirstRunGuide"
 
@@ -29,15 +30,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         pruneLegacyDefaults()
         registerFont()
+        metrics.onTemperatureMonitorChange = { [weak self] in self?.updateSampling() }
         statusBar.onVisibilityChange = { [weak self] in self?.updateSampling() }
-        statusBar.onOpenSettings = { [weak self] in self?.syncLoginItemState() }
+        statusBar.onOpenSettings = { SettingsStore.shared.syncLoginItemState() }
         statusBar.start()
         ScreenCornerOverlayController.shared.start()
         hud.onVisibilityChange = { [weak self] in self?.updateSampling() }
         hud.start()
         updateSampling()
         startWakeObservation()
-        syncLoginItemState()
+        SettingsStore.shared.syncLoginItemState()
         showFirstRunGuideIfNeeded()
         observeSettings()
 
@@ -114,32 +116,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// SMAppService.mainApp.status is an XPC round-trip; resolve it off the
-    /// main thread and publish the result back.
-    private func syncLoginItemState() {
-        Task.detached(priority: .utility) {
-            let enabled = SMAppService.mainApp.status == .enabled
-            await MainActor.run {
-                SettingsStore.shared.launchAtLogin = enabled
+    // System and display sleep can overlap. A background system wake
+    // must not resume the HUD while the screens are still off.
+    private func startWakeObservation() {
+        let center = NSWorkspace.shared.notificationCenter
+        let events = [NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                      NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification]
+        wakeObservers = events.map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.sleepStateChanged(name) }
             }
         }
     }
 
-    /// A sleep/wake or display-wake gap is not a valid measurement interval:
-    /// counters may have wrapped or reset and the elapsed time is huge. Reset
-    /// the rate baselines before the next tick instead of reporting a spike or
-    /// a false zero. Rates themselves use a monotonic clock, so a manual clock
-    /// change or NTP correction does not affect them.
-    private func startWakeObservation() {
-        let center = NSWorkspace.shared.notificationCenter
-        wakeObservers = [
-            center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.metrics.resetAfterWake() }
-            },
-            center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.metrics.resetAfterWake() }
-            },
-        ]
+    private func sleepStateChanged(_ name: Notification.Name) {
+        switch name {
+        case NSWorkspace.screensDidSleepNotification: screensAsleep = true
+        case NSWorkspace.screensDidWakeNotification: screensAsleep = false
+        case NSWorkspace.willSleepNotification: systemAsleep = true
+        case NSWorkspace.didWakeNotification: systemAsleep = false
+        default: return
+        }
+        let suspended = screensAsleep || systemAsleep
+        guard suspended != metrics.suspended else { return }
+        PointerMonitor.shared.suspended = suspended
+        statusBar.menubarView?.suspended = suspended
+        if suspended { metrics.setSuspended(true) }
+        // Resolve current demand while paused so wake produces just one sample.
+        updateSampling()
+        if !suspended { metrics.setSuspended(false) }
     }
 
     private func stopWakeObservation() {
@@ -166,7 +171,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateSampling() {
         let demand = SamplingDemand.current()
         let visible = hud.isDisplayed
-        let needsProbe = StatusBarVisibility.affectsSampling(hudVisible: visible, demand: demand)
+        let needsProbe = !screensAsleep && !systemAsleep &&
+            StatusBarVisibility.affectsSampling(hudVisible: visible, demand: demand,
+                                                monitoringTemperature: metrics.monitoringTemperature)
         let barVisible = statusBar.visibilityForSampling(needsProbe: needsProbe)
         metrics.configure(
             scope: .resolve(hudVisible: visible, statusBarVisible: barVisible),

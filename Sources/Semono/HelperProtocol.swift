@@ -46,7 +46,8 @@ enum HelperProtocol {
     }
 
     static func double(_ token: String) -> Double? {
-        token == "na" ? nil : Double(token)
+        guard let value = Double(token), value.isFinite else { return nil }
+        return value
     }
 
     static func uint64(_ token: String) -> UInt64? {

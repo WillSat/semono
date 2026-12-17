@@ -138,16 +138,32 @@ final class MemoryMonitorStore: ObservableObject {
     private var timer: Timer?
     private var interval: TimeInterval = 3
     private var isRunning = false
+    private var suspended = false
+
+    func setSuspended(_ value: Bool) {
+        guard suspended != value else { return }
+        suspended = value
+        if value {
+            cancelRefresh()
+        } else if isRunning {
+            start(interval: interval)
+        }
+    }
 
     func start(interval: TimeInterval) {
         self.interval = max(1, interval)
         isRunning = true
+        guard !suspended else { return }
         refresh()
         scheduleTimer()
     }
 
     func stop() {
         isRunning = false
+        cancelRefresh()
+    }
+
+    private func cancelRefresh() {
         refreshTask?.cancel()
         refreshTask = nil
         timer?.invalidate()
@@ -156,13 +172,13 @@ final class MemoryMonitorStore: ObservableObject {
 
     func updateInterval(_ interval: TimeInterval) {
         self.interval = max(1, interval)
-        guard isRunning else { return }
+        guard isRunning, !suspended else { return }
         scheduleTimer()
     }
 
     private func scheduleTimer() {
         timer?.invalidate()
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+        let timer = Timer(fire: Date(timeIntervalSinceNow: interval), interval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
         timer.tolerance = min(0.5, interval * 0.1)
@@ -171,7 +187,7 @@ final class MemoryMonitorStore: ObservableObject {
     }
 
     func refresh() {
-        guard isRunning, refreshTask == nil else { return }
+        guard isRunning, !suspended, refreshTask == nil else { return }
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         let pids = apps.map(\.processIdentifier)
         refreshTask = Task { [weak self] in

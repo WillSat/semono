@@ -48,7 +48,9 @@ Memory** to show CMP in the menu bar. Memory pressure remains available in
 
 The default refresh interval is 2 seconds. Choose a 1, 2 or 3 second preset
 or set a custom interval. Semono samples a metric only while a visible
-surface needs it.
+surface needs it. Live sampling pauses when the displays sleep. Power and
+fan readings refresh at most once every 2 seconds during continuous sampling,
+even with a shorter custom interval.
 
 Enable **Settings → Columns → Fans** to see the reported fan count (FAN)
 and the speeds of the first two fans (F1 and F2) in RPM. This optional

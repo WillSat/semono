@@ -50,6 +50,22 @@ struct HUDPresentationTests {
         #expect(HUDColumn.temperature.readings(sample, blocks: false) == HUDColumn.temperature.readings(next, blocks: false))
     }
 
+    @MainActor @Test func opacityChangesOnlyThePanelColors() throws {
+        var next = style
+        let view = HUDView(style: next)
+        view.update(sample)
+        let panel = try #require(view.layer)
+        let labelImage = panel.contents as AnyObject
+        let cell = try #require(panel.sublayers?.first)
+        let valueImage = cell.contents as AnyObject
+        next.opacity = 0.5
+        view.configure(next)
+        #expect(panel.backgroundColor?.alpha == 0.5)
+        #expect(panel.sublayers?.first === cell)
+        #expect(panel.contents as AnyObject === labelImage)
+        #expect(cell.contents as AnyObject === valueImage)
+    }
+
     @MainActor @Test func unchangedCellsRetainTheirContents() throws {
         let view = HUDView(style: style)
         view.update(sample)

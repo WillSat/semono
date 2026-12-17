@@ -52,7 +52,7 @@ enum HUDColumn: CaseIterable {
     func readings(_ sample: Sampler.Sample, blocks: Bool, continuousColors: Bool = false) -> [HUDReading] {
         func heat(_ fraction: Double) -> HUDReading.Tint {
             if continuousColors {
-                return .heat(Int((max(0, min(1, fraction)) * 100).rounded()))
+                return .heat(MetricFormat.percent(fraction))
             }
             return switch fraction {
             case ..<0.20: .heat(0)
@@ -64,7 +64,7 @@ enum HUDColumn: CaseIterable {
         }
         func percent(_ label: String, _ usage: Double?) -> HUDReading {
             guard let usage else { return HUDReading(label, nil) }
-            let number = Int(min(1, max(0, usage)) * 100)
+            let number = MetricFormat.percent(usage)
             let segments = blocks ? (number + 9) / 10 : nil
             return HUDReading(label, "\(number)%", tint: heat(Double(number) / 100), segments: segments)
         }

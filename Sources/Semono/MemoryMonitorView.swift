@@ -5,12 +5,11 @@ import SwiftUI
 /// memory. Shown as a tool; the store owns its own timer and runs only while
 /// this view is visible.
 struct MemoryMonitorView: View {
+    let coordinator: SamplingCoordinator
     @ObservedObject private var locale = LocaleManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var store = MemoryMonitorStore()
-    @AppStorage("memoryMonitorRefreshInterval") private var refreshInterval = SettingsStore.Defaults.refreshInterval
-
-    private static let legacyRefreshIntervalKey = "memoryDetailRefreshInterval"
+    @AppStorage(SettingsStore.memoryIntervalKey) private var refreshInterval = SettingsStore.Defaults.refreshInterval
 
     private func t(_ key: String) -> String { locale.localized(key) }
 
@@ -31,9 +30,11 @@ struct MemoryMonitorView: View {
             if !SettingsStore.refreshOptions.contains(refreshInterval) {
                 refreshInterval = SettingsStore.Defaults.refreshInterval
             }
+            store.setSuspended(coordinator.suspended)
             store.start(interval: TimeInterval(refreshInterval))
         }
         .onDisappear { store.stop() }
+        .onReceive(coordinator.$suspended) { store.setSuspended($0) }
         .onChange(of: refreshInterval) { _, newValue in
             store.updateInterval(TimeInterval(newValue))
         }
@@ -42,11 +43,11 @@ struct MemoryMonitorView: View {
     /// Preserve the interval a user chose on the old Device Information page.
     private func migrateLegacyRefreshInterval() {
         let defaults = UserDefaults.standard
-        guard defaults.object(forKey: "memoryMonitorRefreshInterval") == nil,
-              let legacy = defaults.object(forKey: Self.legacyRefreshIntervalKey) as? Int
+        guard defaults.object(forKey: SettingsStore.memoryIntervalKey) == nil,
+              let legacy = defaults.object(forKey: SettingsStore.legacyMemoryIntervalKey) as? Int
         else { return }
         refreshInterval = legacy
-        defaults.removeObject(forKey: Self.legacyRefreshIntervalKey)
+        defaults.removeObject(forKey: SettingsStore.legacyMemoryIntervalKey)
     }
 
     private var refreshBar: some View {

@@ -59,13 +59,16 @@ struct DeviceLoadingTests {
         #expect(FileManager.default.fileExists(atPath: marker.path))
     }
 
-    @Test func cancellationTerminatesRunningChildAndUnblocksNextRequest() async throws {
+    @Test(arguments: [false, true])
+    func cancellationTerminatesRunningChildAndUnblocksNextRequest(ignoresTermination: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let stub = folder.appendingPathComponent("profiler")
         let marker = folder.appendingPathComponent("started")
-        try "#!/bin/sh\necho started > \"$2\"\nexec /bin/sleep 15\n".write(to: stub, atomically: true, encoding: .utf8)
+        let trap = ignoresTermination ? "trap '' TERM" : ""
+        try "#!/bin/sh\n\(trap)\necho started > \"$2\"\nexec /bin/sleep 15\n"
+            .write(to: stub, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stub.path)
         let task = Task { try await SystemProfilerClient.run(dataType: marker.path, executable: stub) }
         defer { task.cancel() }

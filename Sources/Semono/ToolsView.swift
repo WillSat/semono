@@ -122,7 +122,7 @@ struct ToolsView: View {
 
                 switch tool {
                 case .memory:
-                    MemoryMonitorView()
+                    MemoryMonitorView(coordinator: coordinator)
                 case .temperature:
                     TemperatureMonitorView(history: coordinator.temperatureHistory)
                         .onAppear { coordinator.setTemperatureMonitorVisible(true) }

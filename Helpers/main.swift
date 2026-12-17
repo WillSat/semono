@@ -35,18 +35,9 @@ func gpuUsage() -> String {
     let entry = IOServiceGetMatchingService(0, IOServiceMatching("IOAccelerator"))
     guard entry != 0 else { return "na" }
     defer { IOObjectRelease(entry) }
-
-    // Most drivers expose the statistics dictionary directly. Retain the
-    // full property lookup for drivers that only populate it during a dump.
-    if let stats = IORegistryEntryCreateCFProperty(
-        entry, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0
-    )?.takeRetainedValue() as? [String: Any],
-       let value = stats["Device Utilization %"] as? NSNumber {
-        return value.stringValue
-    }
-    guard let stats = properties(of: entry)?["PerformanceStatistics"] as? [String: Any],
-          let value = stats["Device Utilization %"] as? NSNumber else { return "na" }
-    return value.stringValue
+    return statistic(entry, "PerformanceStatistics") { stats in
+        (stats["Device Utilization %"] as? NSNumber)?.stringValue
+    } ?? "na"
 }
 
 // MARK: - Power
@@ -56,11 +47,12 @@ func gpuUsage() -> String {
 /// AppleSmartBattery — desktops, some Intel models — return nil, which the
 /// app renders as unavailable rather than 0 W.
 func powerLoad() -> String? {
-    guard let dict = firstServiceProperties(matchingService: "AppleSmartBattery"),
-          let tele = dict["PowerTelemetryData"] as? [String: Any],
-          let load = tele["SystemLoad"] as? NSNumber
-    else { return nil }
-    return load.stringValue
+    let entry = IOServiceGetMatchingService(0, IOServiceMatching("AppleSmartBattery"))
+    guard entry != 0 else { return nil }
+    defer { IOObjectRelease(entry) }
+    return statistic(entry, "PowerTelemetryData") { stats in
+        (stats["SystemLoad"] as? NSNumber)?.stringValue
+    }
 }
 
 /// Power draw moves slowly, so it is cached briefly; at the 1 s refresh tier
@@ -105,14 +97,14 @@ func diskBytes() -> String {
         let entry = IOIteratorNext(iterator)
         guard entry != 0 else { break }
         defer { IOObjectRelease(entry) }
-        var props: Unmanaged<CFMutableDictionary>?
-        if IORegistryEntryCreateCFProperties(entry, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
-           let dict = props?.takeRetainedValue() as? [String: Any],
-           let stats = dict["Statistics"] as? [String: Any],
-           let read = stats["Bytes (Read)"] as? NSNumber,
-           let written = stats["Bytes (Write)"] as? NSNumber {
-            totalRead += read.uint64Value
-            totalWrite += written.uint64Value
+        let counters: (UInt64, UInt64)? = statistic(entry, "Statistics") { stats in
+            guard let read = stats["Bytes (Read)"] as? NSNumber,
+                  let written = stats["Bytes (Write)"] as? NSNumber else { return nil }
+            return (read.uint64Value, written.uint64Value)
+        }
+        if let (read, written) = counters {
+            totalRead += read
+            totalWrite += written
             found = true
         }
     }
@@ -121,18 +113,17 @@ func diskBytes() -> String {
 
 // MARK: - Shared
 
-func firstServiceProperties(matchingService className: String) -> [String: Any]? {
-    var iterator: io_iterator_t = 0
-    guard IOServiceGetMatchingServices(0, IOServiceMatching(className), &iterator) == KERN_SUCCESS,
-          iterator != 0
-    else { return nil }
-    defer { IOObjectRelease(iterator) }
-
-    let entry = IOIteratorNext(iterator)
-    guard entry != 0 else { return nil }
-    defer { IOObjectRelease(entry) }
-
-    return properties(of: entry)
+/// Some drivers only fill a statistic during a full registry dump. Fall
+/// back if the dictionary or any of the requested fields is missing.
+private func statistic<T>(_ entry: io_registry_entry_t, _ key: String,
+                          extract: ([String: Any]) -> T?) -> T? {
+    if let stats = IORegistryEntryCreateCFProperty(
+        entry, key as CFString, kCFAllocatorDefault, 0
+    )?.takeRetainedValue() as? [String: Any], let value = extract(stats) {
+        return value
+    }
+    guard let stats = properties(of: entry)?[key] as? [String: Any] else { return nil }
+    return extract(stats)
 }
 
 private func properties(of entry: io_registry_entry_t) -> [String: Any]? {
