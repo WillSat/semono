@@ -169,7 +169,6 @@ final class SamplingCoordinator: ObservableObject {
                 var due = timing.due(flags, at: now, regularDue: regularDue,
                                      temperatureInterval: temperatureInterval)
                 // Monitor-only readings ride the existing temperature tick.
-                // A 100 ms HUD must not poll hidden columns ten times a second.
                 if monitorVisible {
                     let tick = due.temperature != nil
                     if !surfaceFlags.collectNetwork { due.collectNetwork = tick || !timing.sampled.collectNetwork }

@@ -140,11 +140,12 @@ final class HUDView: NSView {
     }
 
     func update(_ next: Sampler.Sample) {
-        sample = next
+        defer { sample = next }
         var labelsChanged = false
         var drawing = false
         defer { if drawing { CATransaction.commit() } }
         for (columnIndex, column) in style.columns.enumerated() {
+            guard cells[3 * columnIndex].reading == nil || column.changed(from: sample, to: next) else { continue }
             for (row, reading) in column.readings(next, blocks: style.blocks, continuousColors: style.continuousColors).enumerated() {
                 let index = 3 * columnIndex + row
                 let cell = cells[index]

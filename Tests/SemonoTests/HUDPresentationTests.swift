@@ -13,6 +13,24 @@ struct HUDPresentationTests {
         temperatures: .init("Tp00=42 Tg0d=39 BAT=31"), fans: .init("2 1234 2510")
     )
 
+    @Test func changingOneInputOnlyInvalidatesItsOwnColumn() {
+        for column in HUDColumn.allCases {
+            var next = sample
+            switch column {
+            case .compute: next.powerUsage = nil
+            case .memory: next.swapRatio = 0.99
+            case .storage: next.thermalState = 3
+            case .network: next.wifiRSSI = -78
+            case .fans: next.fans = .init()
+            case .temperature: next.temperatures = .init("Tp00=47 Tg0d=39 BAT=31")
+            }
+            #expect(HUDColumn.allCases.filter { $0.changed(from: sample, to: next) } == [column])
+        }
+        var jitter = sample
+        jitter.temperatures = .init("Tp00=42.2 Tg0d=39 BAT=31")
+        #expect(!HUDColumn.temperature.changed(from: sample, to: jitter))
+    }
+
     @Test func colorScalePreservesBandsAndInterpolatesWhenEnabled() {
         for blocks in [false, true] {
             let bands = HUDColumn.compute.readings(sample, blocks: blocks)

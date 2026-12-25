@@ -82,4 +82,22 @@ struct WidgetStatsTests {
         #expect(DiskSpace(available: -1, total: 1) == nil)
         #expect(DiskSpace(available: 0, total: 0) == nil)
     }
+
+    @Test func rollingWindowSurvivesCompactionRestartAndClockRollback() throws {
+        var host = WidgetHistory()
+        for i in 0..<3200 {
+            host.record(0.25, at: now.addingTimeInterval(Double(i - 3199) * 60))
+        }
+        let encoded = try PropertyListEncoder().encode(host)
+        var restored = try PropertyListDecoder().decode(WidgetHistory.self, from: encoded)
+        #expect(restored.summary(at: now).count == 1440)
+        let earlier = now.addingTimeInterval(-3600)
+        restored.record(0.75, at: earlier)
+        #expect(restored.summary(at: now).count == 1380)
+        var local = WidgetHistory()
+        local.record(1, at: now.addingTimeInterval(60))
+        let day = restored.summary(at: now.addingTimeInterval(60), fallback: local)
+        #expect(day.count == 1380)
+        #expect(day.hours.last! == 1)
+    }
 }

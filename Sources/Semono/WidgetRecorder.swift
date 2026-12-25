@@ -22,7 +22,7 @@ final class WidgetRecorder {
         guard history.record(fraction, at: date) else { return }
         dirty = true
         let elapsed = lastFlush.map { date.timeIntervalSince($0) } ?? .infinity
-        if elapsed >= 300 || elapsed < 0 {
+        if elapsed >= 600 || elapsed < 0 {
             write(reload: lastFlush == nil)
             lastFlush = date
         }

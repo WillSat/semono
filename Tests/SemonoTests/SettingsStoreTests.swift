@@ -53,37 +53,16 @@ struct SettingsStoreTests {
 
     @Test func refreshOptionsAreOrdered() {
         #expect(SettingsStore.refreshOptions == [1, 2, 3])
-        #expect(SettingsStore.customRefreshTag == 0)
     }
 
-    @Test func customRefreshSecondsClampAndRound() {
-        #expect(SettingsStore.clampedRefreshSeconds(0.05) == 0.10)
-        #expect(SettingsStore.clampedRefreshSeconds(0.104) == 0.10)
-        #expect(SettingsStore.clampedRefreshSeconds(1.234) == 1.23)
-        #expect(SettingsStore.clampedRefreshSeconds(100.01) == 100.00)
-        #expect(SettingsStore.clampedRefreshSeconds(.nan) == SettingsStore.Defaults.refreshCustomSeconds)
-    }
-
-    @Test @MainActor func effectiveRefreshUsesPresetOrCustom() {
+    @Test @MainActor func refreshRejectsRemovedAndUnknownPresets() {
         let store = SettingsStore.shared
-        let oldPreset = store.refreshInterval
-        let oldCustom = store.refreshCustomSeconds
-        defer {
-            store.refreshInterval = oldPreset
-            store.refreshCustomSeconds = oldCustom
+        let previous = store.refreshInterval
+        defer { store.refreshInterval = previous }
+        for value in [0, 1, 2, 3, 10] {
+            store.refreshInterval = value
+            #expect(store.effectiveRefreshInterval == ([1, 2, 3].contains(value) ? Double(value) : 2))
         }
-
-        store.refreshInterval = 10
-        #expect(store.effectiveRefreshInterval == 2)
-        store.refreshInterval = 3
-        #expect(store.effectiveRefreshInterval == 3)
-
-        store.refreshInterval = SettingsStore.customRefreshTag
-        store.refreshCustomSeconds = 0.5
-        #expect(store.effectiveRefreshInterval == 0.5)
-
-        store.refreshCustomSeconds = 0.05
-        #expect(store.effectiveRefreshInterval == 0.10)
     }
 
     @Test func hudThemesAreDarkAndLight() {

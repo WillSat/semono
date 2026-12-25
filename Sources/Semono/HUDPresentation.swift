@@ -49,6 +49,26 @@ enum HUDColumn: CaseIterable {
 
     var railWidth: CGFloat { self == .memory ? 22 : 18 }
 
+    // Compare only inputs used by this column, before allocating formatted strings.
+    func changed(from a: Sampler.Sample, to b: Sampler.Sample) -> Bool {
+        switch self {
+        case .compute:
+            (a.cpuUsage, a.gpuUsage, a.powerUsage) != (b.cpuUsage, b.gpuUsage, b.powerUsage)
+        case .temperature:
+            TemperatureSource.allCases.contains { a.temperatures[$0]?.rounded() != b.temperatures[$0]?.rounded() }
+        case .fans:
+            a.fans != b.fans
+        case .memory:
+            (a.memoryUsage, a.compressedBytes, a.compressedRatio, a.swapBytes, a.swapRatio) !=
+            (b.memoryUsage, b.compressedBytes, b.compressedRatio, b.swapBytes, b.swapRatio)
+        case .storage:
+            (a.diskReadSpeed, a.diskWriteSpeed, a.thermalState) != (b.diskReadSpeed, b.diskWriteSpeed, b.thermalState)
+        case .network:
+            (a.networkType, a.wifiRSSI, a.uploadSpeed, a.downloadSpeed) !=
+            (b.networkType, b.wifiRSSI, b.uploadSpeed, b.downloadSpeed)
+        }
+    }
+
     func readings(_ sample: Sampler.Sample, blocks: Bool, continuousColors: Bool = false) -> [HUDReading] {
         func heat(_ fraction: Double) -> HUDReading.Tint {
             if continuousColors {

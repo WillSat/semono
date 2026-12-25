@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pruneLegacyDefaults()
         registerFont()
         alerts.configure()
+        metrics.history.setPersistence(SettingsStore.shared.saveMonitorHistory)
         widgetRecorder?.setLanguage(SettingsStore.shared.appLanguage)
         metrics.onMemorySample = { [weak self] in self?.widgetRecorder?.record($0, at: $1) }
         metrics.onPowerSample = { [weak self] in self?.alerts.observePower($0, interval: $1) }
@@ -122,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alerts.stop()
         statusBar.stop()
         metrics.stop()
+        metrics.history.finish()
         widgetRecorder?.flush(wait: true)
     }
 
@@ -130,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// tidy across upgrades.
     private func pruneLegacyDefaults() {
         let legacyKeys = [
-            "adaptiveSleep", "sleepSensitivity", "sleepHysteresis", "sleepInterval",
+            "refreshCustomSeconds", "adaptiveSleep", "sleepSensitivity", "sleepHysteresis", "sleepInterval",
             "hideInFullscreen",
         ]
         for key in legacyKeys {
@@ -166,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar.menubarView?.suspended = suspended
         if suspended {
             metrics.setSuspended(true)
+            metrics.history.flush()
             widgetRecorder?.flush()
         }
         // Resolve current demand while paused so wake produces just one sample.
@@ -189,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The one path through which a defaults write reaches the live window,
     /// the status item and the sampling loop.
     private func settingsDidChange() {
+        metrics.history.setPersistence(SettingsStore.shared.saveMonitorHistory)
         widgetRecorder?.setLanguage(SettingsStore.shared.appLanguage)
         alerts.configure()
         statusBar.settingsDidChange()

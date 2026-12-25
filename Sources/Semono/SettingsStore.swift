@@ -26,7 +26,7 @@ final class SettingsStore: ObservableObject {
             statusBarMetric = StatusBarMetric.compressed.rawValue
         }
         // Removed presets must not leave the picker on a tag it cannot display.
-        if refreshInterval != Self.customRefreshTag && !Self.refreshOptions.contains(refreshInterval) {
+        if !Self.refreshOptions.contains(refreshInterval) {
             refreshInterval = Defaults.refreshInterval
         }
         defaultsObserver = NotificationCenter.default.addObserver(
@@ -44,7 +44,6 @@ final class SettingsStore: ObservableObject {
     /// `resetToDefaults` both reference these, so the two lists cannot drift.
     enum Defaults {
         static let refreshInterval = 2
-        static let refreshCustomSeconds: Double = 1.0
         static let launchAtLogin = true
         static let backgroundOpacity = 0.9
         static let hudTheme = HUDTheme.dark.rawValue
@@ -53,6 +52,7 @@ final class SettingsStore: ObservableObject {
         static let hudMarginVertical: Double = 0
         static let followPointer = false
         static let hudDisplays = ""
+        static let saveMonitorHistory = false
         static let alertsEnabled = true
         static let powerAlertWatts = 40
         static let lidReminderMinutes = 60
@@ -74,28 +74,13 @@ final class SettingsStore: ObservableObject {
         static let appLanguage = LocaleManager.detectSystemLanguage()
     }
 
-    /// Refresh tiers offered by the picker, followed by "More…" (tag 0).
     nonisolated static let refreshOptions = [1, 2, 3]
-    nonisolated static let customRefreshTag = 0
-    nonisolated static let refreshSecondsRange: ClosedRange<Double> = 0.10...100.00
-
-    /// Rounds to two decimals and keeps the custom interval inside the
-    /// supported range. Used by the field and by the sampling loop.
-    nonisolated static func clampedRefreshSeconds(_ value: Double) -> Double {
-        guard value.isFinite else { return Defaults.refreshCustomSeconds }
-        let clamped = min(max(value, refreshSecondsRange.lowerBound), refreshSecondsRange.upperBound)
-        return (clamped * 100).rounded() / 100
-    }
 
     var effectiveRefreshInterval: TimeInterval {
-        guard refreshInterval == Self.customRefreshTag else {
-            return TimeInterval(Self.refreshOptions.contains(refreshInterval) ? refreshInterval : Defaults.refreshInterval)
-        }
-        return Self.clampedRefreshSeconds(refreshCustomSeconds)
+        TimeInterval(Self.refreshOptions.contains(refreshInterval) ? refreshInterval : Defaults.refreshInterval)
     }
 
     @AppStorage("refreshInterval") var refreshInterval = Defaults.refreshInterval
-    @AppStorage("refreshCustomSeconds") var refreshCustomSeconds = Defaults.refreshCustomSeconds
     @AppStorage("launchAtLogin") var launchAtLogin = Defaults.launchAtLogin
     @AppStorage("backgroundOpacity") var backgroundOpacity = Defaults.backgroundOpacity
     @AppStorage("hudTheme") var hudTheme = Defaults.hudTheme
@@ -104,6 +89,7 @@ final class SettingsStore: ObservableObject {
     @AppStorage("hudMarginVertical") var hudMarginVertical = Defaults.hudMarginVertical
     @AppStorage("followPointer") var followPointer = Defaults.followPointer
     @AppStorage("hudDisplays") var hudDisplays = Defaults.hudDisplays
+    @AppStorage("saveMonitorHistory") var saveMonitorHistory = Defaults.saveMonitorHistory
     @AppStorage("alertsEnabled") var alertsEnabled = Defaults.alertsEnabled
     @AppStorage("powerAlertWatts") var powerAlertWatts = Defaults.powerAlertWatts
     @AppStorage("lidReminderMinutes") var lidReminderMinutes = Defaults.lidReminderMinutes
@@ -189,7 +175,6 @@ final class SettingsStore: ObservableObject {
 
     func resetToDefaults() throws {
         refreshInterval = Defaults.refreshInterval
-        refreshCustomSeconds = Defaults.refreshCustomSeconds
         backgroundOpacity = Defaults.backgroundOpacity
         hudTheme = Defaults.hudTheme
         hudCorner = Defaults.hudCorner
@@ -197,6 +182,7 @@ final class SettingsStore: ObservableObject {
         hudMarginVertical = Defaults.hudMarginVertical
         followPointer = Defaults.followPointer
         hudDisplays = Defaults.hudDisplays
+        saveMonitorHistory = Defaults.saveMonitorHistory
         alertsEnabled = Defaults.alertsEnabled
         powerAlertWatts = Defaults.powerAlertWatts
         lidReminderMinutes = Defaults.lidReminderMinutes

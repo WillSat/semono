@@ -33,6 +33,7 @@ struct MonitoringFeaturesTests {
 
     @Test func cursorFindsClosestReadingButNeverBridgesSleep() {
         let series = MonitorSeries()
+        series.setPersistence(true)
         series.record(0, time: 10, interval: 3)
         series.record(15, time: 13, interval: 3)
         series.interrupt()
@@ -43,9 +44,9 @@ struct MonitoringFeaturesTests {
         #expect(MonitorSeries.value(at: 12, in: points, duration: 60) == 15)
         #expect(MonitorSeries.value(at: 16, in: points, duration: 60) == nil)
         #expect(MonitorSeries.value(at: 18, in: points, duration: 60) == 20)
-        let minutes = series.samples(endingAt: 120, duration: 3600)
-        #expect(MonitorSeries.value(at: 59, in: minutes, duration: 3600) == 35.0 / 3)
-        #expect(MonitorSeries.value(at: 60, in: minutes, duration: 3600) == nil)
+        let minutes = series.samples(endingAt: 620, duration: 3600)
+        #expect(MonitorSeries.value(at: 599, in: minutes, duration: 3600) == 35.0 / 3)
+        #expect(MonitorSeries.value(at: 600, in: minutes, duration: 3600) == nil)
     }
 
     @Test @MainActor func historyHandlesAbsentAndStoppedFansAndOnlyRecordsRequestedFields() {
@@ -73,46 +74,42 @@ struct MonitoringFeaturesTests {
         #expect(history[.download].samples(endingAt: history.end, duration: 60).count == 1)
     }
 
-    @Test func batteryHandlesSignedCurrentAndMissingEstimates() {
-        let b = BatteryReading(["CurrentCapacity": 75, "MaxCapacity": 100, "ExternalConnected": false,
-                                "Voltage": 12000, "InstantAmperage": NSNumber(value: UInt64.max - 999),
-                                "BatteryData": ["NominalChargeCapacity": 4500, "DesignCapacity": 5000],
-                                "CycleCount": 34, "AvgTimeToEmpty": 65535])
-        #expect(b.watts == -12 && b.level == 0.75 && b.health == 0.9)
-        #expect(b.cycles == 34 && b.minutes == nil && b.state == "Discharging")
-        let charging = BatteryReading(["IsCharging": true, "AvgTimeToFull": 42, "AvgTimeToEmpty": 20,
-                                       "Voltage": 10000, "Amperage": 1200])
-        #expect(charging.watts == 12 && charging.minutes == 42)
-        #expect(charging.level == nil && charging.health == nil)
-        #expect(BatteryReading([:]).watts == nil)
+    @Test func tileTemperaturesAreCompactWithoutChangingFullReadouts() {
+        for metric in [MonitorMetric.cpuTemp, .gpuTemp, .battery] {
+            #expect(metric.format(46.8, compact: true) == "47°")
+            #expect(metric.format(46.8).hasSuffix("°C"))
+        }
+        #expect(MonitorMetric.download.format(678_321, compact: true) == "678KB/s")
     }
 
-    @Test func batteryPrefersValidFallbacksAndSuppressesStaleACRuntime() {
-        let b = BatteryReading(["ExternalConnected": false, "AvgTimeToEmpty": 65535, "TimeRemaining": 123,
-                                "NominalChargeCapacity": 0, "AppleRawMaxCapacity": 4000, "DesignCapacity": 5000])
-        #expect(b.minutes == 123 && b.health == 0.8)
-        #expect(BatteryReading(["IsCharging": true, "AvgTimeToFull": 0, "TimeRemaining": 19]).minutes == 19)
-        #expect(BatteryReading(["ExternalConnected": true, "TimeRemaining": 55]).minutes == nil)
-        #expect(BatteryReading(["NominalChargeCapacity": 0, "DesignCapacity": 5000]).health == nil)
+    @Test func historyCategoriesExposeEveryMetricAndRememberEachChoice() {
+        let metrics = HistoryCategory.allCases.flatMap(\.metrics)
+        #expect(metrics.count == MonitorMetric.allCases.count)
+        #expect(Set(metrics) == Set(MonitorMetric.allCases))
+        var selection = HistoryMetricSelection()
+        #expect(selection.metric == .memory)
+        for category in HistoryCategory.allCases {
+            selection.category = category
+            #expect(selection.metric == category.metrics.first)
+            for metric in category.metrics {
+                selection.metric = metric
+                #expect(selection.metric == metric)
+            }
+        }
+        for category in HistoryCategory.allCases {
+            selection.category = category
+            #expect(selection.metric == category.metrics.last)
+        }
+        selection.category = .memory
+        selection.metric = .cpu
+        #expect(selection.metric == .swap)
     }
 
-    @Test func processCPUIsPerCoreAndTopFiveExcludesUnmeasuredCPU() {
-        func row(_ id: Int32, _ started: UInt64 = 10, _ ticks: UInt64 = 50, _ time: UInt64 = 100) -> ProcessReading {
-            ProcessReading(id: id, started: started, name: "app", footprint: UInt64(id),
-                           cpuTicks: ticks, timestamp: time)
-        }
-        let sample = row(1, 10, 250, 200)
-        #expect(sample.usage(since: row(1)) == 200)
-        #expect(sample.usage(since: row(1, 7)) == nil)
-        #expect(sample.usage(since: row(1, 10, 500)) == nil)
-        #expect(sample.usage(since: sample) == nil)
-        var list = [Int32: ProcessReading]()
-        for id in Int32(1)...7 {
-            list[id] = row(id)
-            if id != 1 { list[id]?.cpu = Double(10 - id) }
-        }
-        #expect(ProcessReading.top(list, byMemory: false).map(\.id) == [2, 3, 4, 5, 6])
-        #expect(ProcessReading.top(list, byMemory: true).map(\.id) == [7, 6, 5, 4, 3])
+    @Test func monitorPagesCoverEveryMetricOnce() {
+        #expect(MonitorPage.allCases == [.live, .history])
+        let metrics = MonitorGroup.allCases.flatMap(\.metrics)
+        #expect(metrics.count == MonitorMetric.allCases.count)
+        #expect(Set(metrics) == Set(MonitorMetric.allCases))
     }
 
     @Test func sustainedAlertsResetAcrossInterruptionsAndDoNotRepeat() {

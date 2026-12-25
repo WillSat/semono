@@ -45,8 +45,7 @@ package struct MemoryDay: Sendable {
     }
 }
 
-/// Keep one observation per minute. Sampling the HUD at 10 Hz must not
-/// give those minutes extra weight compared with the normal two-second HUD.
+/// Keep one observation per minute regardless of the HUD refresh preset.
 package struct WidgetHistory: Codable, Sendable {
     private struct Reading: Codable, Sendable {
         let time: TimeInterval
@@ -58,7 +57,27 @@ package struct WidgetHistory: Codable, Sendable {
         }
     }
 
-    private var readings: [Reading] = []
+    private var readings: ArraySlice<Reading> = []
+    private enum CodingKeys: String, CodingKey { case readings, language }
+
+    // Keep the existing shared plist format. Only active entries go to disk.
+    package init(from decoder: Decoder) throws {
+        let data = try decoder.container(keyedBy: CodingKeys.self)
+        language = try data.decodeIfPresent(String.self, forKey: .language)
+        let saved = try data.decode([Reading].self, forKey: .readings)
+        for item in saved where item.valid(at: item.time) && item.time < Double(Int.max) {
+            guard readings.last.map({ $0.minute < item.minute }) ?? true else { continue }
+            readings.append(item)
+        }
+    }
+
+    package func encode(to encoder: Encoder) throws {
+        var data = encoder.container(keyedBy: CodingKeys.self)
+        try data.encodeIfPresent(language, forKey: .language)
+        var entries = data.nestedUnkeyedContainer(forKey: .readings)
+        for item in readings { try entries.encode(item) }
+    }
+
     package var language: String?
     package init() {}
 
@@ -66,11 +85,13 @@ package struct WidgetHistory: Codable, Sendable {
     package mutating func record(_ value: Double, at date: Date) -> Bool {
         let time = date.timeIntervalSince1970
         let next = Reading(time: time, value: value)
-        guard next.valid(at: time) else { return false }
-        if let previous = readings.last, previous.time <= time && previous.minute == next.minute {
-            return false
-        }
-        readings.removeAll { !$0.valid(at: time) }
+        guard time < Double(Int.max), next.valid(at: time) else { return false }
+        // A clock rollback invalidates the future suffix. Expire the front in
+        // constant time per removed sample, periodically releasing its storage.
+        while let last = readings.last, last.time > time { readings.removeLast() }
+        if readings.last?.minute == next.minute { return false }
+        while let first = readings.first, first.time <= time - 86_400 { readings.removeFirst() }
+        if readings.startIndex >= 128 { readings = Array(readings)[...] }
         readings.append(next)
         return true
     }
@@ -79,22 +100,28 @@ package struct WidgetHistory: Codable, Sendable {
     /// file separate so the extension never races the host's atomic writes.
     package func summary(at date: Date, fallback: Self = .init()) -> MemoryDay {
         let now = date.timeIntervalSince1970
-        var points = [Int: Reading]()
-        for source in [fallback, self] {
-            for reading in source.readings where reading.valid(at: now) {
-                points[reading.minute] = reading
-            }
-        }
         var sums = [Double](repeating: 0, count: 24)
         var counts = [Int](repeating: 0, count: 24)
-        for reading in points.values {
+        var count = 0
+        func accumulate(_ reading: Reading) {
             let index = 23 - min(23, Int((now - reading.time) / 3600))
             sums[index] += reading.value
             counts[index] += 1
+            count += 1
         }
+        // Both streams are time ordered. The host wins matching minutes.
+        var local = fallback.readings
+        for host in readings where host.valid(at: now) {
+            while let item = local.first, item.minute <= host.minute {
+                local.removeFirst()
+                if item.minute != host.minute && item.valid(at: now) { accumulate(item) }
+            }
+            accumulate(host)
+        }
+        for item in local where item.valid(at: now) { accumulate(item) }
         let hours = sums.indices.map { counts[$0] > 0 ? sums[$0] / Double(counts[$0]) : nil }
-        let average = points.isEmpty ? nil : sums.reduce(0, +) / Double(points.count)
-        return MemoryDay(average: average, hours: hours, count: points.count)
+        let average = count == 0 ? nil : sums.reduce(0, +) / Double(count)
+        return MemoryDay(average: average, hours: hours, count: count)
     }
 
     package static func load(from file: URL?) -> Self {

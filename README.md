@@ -46,33 +46,34 @@ readings without changing your own HUD.
 
 ### Data Monitor & Statistics
 
-**Trends** shows CPU and GPU utilization, temperatures, system power,
+**Live Monitor** shows CPU and GPU utilization, temperatures, system power,
 memory usage, compressed memory and swap, network traffic, disk activity
-and fan speeds. The eight charts share a range of 1, 5 or 15 minutes or
-1, 6, 12 or 24 hours. Hover to compare readings at one time. Click to
-pin that time while scrolling, then click again or choose **Live** to
+and fan speeds. Select one of the eight small charts to see it in detail.
+The charts share a range of 1, 5 or 15 minutes.
+Saving history adds 1, 6, 12 and 24 hour views. Hover to compare readings at one time. Click to
+pin that time while switching metrics, then click again or choose **Live** to
 release it. The minimum, sample mean and maximum cover the full range.
 Expand **Sensor Details** to see individual temperature sensors.
 
-**Processes** ranks the top five readable processes by CPU usage or
-physical memory footprint. One busy core counts as 100%. The first CPU
-reading needs two samples. Open Activity Monitor for the full list.
+**Historical Statistics** is off by default. Only the last 15 minutes of readings stay in
+memory, using the existing sampling schedule. Enable **Save Monitoring History**
+in **Settings → Monitoring & Alerts** or directly in **Historical Statistics** to keep 10-minute summaries
+for 24 hours and hourly summaries for six calendar months on this Mac.
+The SQLite archive contains measurements, timestamps and sample counts.
+Process names and individual sensor IDs are excluded.
 
-**Battery** shows charge, power, temperature, cycles and estimated time
-to full or empty. Positive watts mean charging. Estimated health compares
-nominal full charge capacity with design capacity and can differ from
-System Settings. Unavailable values appear as dashes. Process and battery
-detail reads run only while their respective pages are visible.
+Choose a metric and a range from 48 hours to six months. Hover or click to
+inspect the mean and extremes. Select a day to inspect its hours. The weekday
+chart keeps the full range for comparison. Missing readings leave gaps.
+Averages use the original sample counts.
 
-Semono keeps a rolling history in memory for up to 24 hours per session.
-Short charts use one-second buckets. Longer charts use minute averages
-with a faint line for each minute’s low and high. The summary uses the
-original sample counts. Only complete in-range buckets are included.
-
-The monitor shares the HUD and menu bar sampler. When the window is closed,
-minimized or fully covered, only readings already requested by the HUD or
-menu bar enter history. Display sleep pauses sampling. Gaps are expected,
-and quitting clears history.
+The history page uses existing HUD and menu bar readings. It never requests
+extra sensors. The live monitor requests additional readings while visible.
+Display sleep pauses sampling. Semono submits changes at 10-minute boundaries
+and saves pending data on sleep, normal quit or disabling history. A crash can
+lose pending readings. Old rows expire from queries immediately and are removed
+on the next weekly cleanup during a write. Turning history off stops recording
+and leaves the existing archive on disk. The widget keeps its separate history.
 
 ### Storage & Memory widget
 
@@ -92,7 +93,7 @@ the widget can collect on its own timeline.
 
 ### Alerts
 
-**Settings → General → System Alerts** is on by default. Local banners
+**Settings → Monitoring & Alerts → System Alerts** is on by default. Local banners
 report serious or critical thermal pressure, memory pressure warnings
 and sustained high system power. Power must exceed the configured level
 (default 40 W) for one minute of available readings. Alerts never start
@@ -110,7 +111,7 @@ sleep on both battery and AC power, even with the lid open, and **stays on
 after Semono quits**. Keep the Mac ventilated. Select the item again before
 putting the Mac in a bag.
 
-**Settings → General → Lid Reminder** defaults to every hour. Set a
+**Settings → Monitoring & Alerts → Lid Reminder** defaults to every hour. Set a
 different interval or choose **No Timer**. Unplugging power still triggers
 a reminder. A reminder received during display sleep appears on wake.
 When quitting, choose whether to restore sleep, keep the setting or cancel.
@@ -138,8 +139,7 @@ power supply losses.
 
 ### Refresh and fans
 
-The default refresh interval is 2 seconds. Choose a 1, 2 or 3 second preset
-or set a custom interval. Semono samples a metric only while a visible
+The default refresh interval is 2 seconds. Choose a 1, 2 or 3 second preset. Semono samples a metric only while a visible
 surface needs it. Live sampling pauses when the displays sleep. The minimum
 interval is 1 second for power and 2 seconds for fans. Longer refresh
 intervals still apply to both.

@@ -5,11 +5,12 @@ import Testing
 struct MonitorHistoryTests {
     @Test func boundsADayOfSamplesAndKeepsPeaks() throws {
         let series = MonitorSeries()
+        series.setPersistence(true)
         for second in 0...90000 {
             series.record(second == 7001 ? 99 : 12, time: Double(second), interval: 1)
         }
         let day = series.samples(endingAt: 90000, duration: 86400)
-        #expect(day.count == 1441)
+        #expect(day.count == 145)
         #expect(day.first?.start == 3600)
         #expect(day.last?.end == 90000)
         #expect(day.map(\.maximum).max() == 99)
@@ -21,6 +22,7 @@ struct MonitorHistoryTests {
 
     @Test func weightedBucketsPreserveZeroAndMissingDataBreaksTheLine() throws {
         let series = MonitorSeries()
+        series.setPersistence(true)
         series.record(0, time: 1, interval: 1)
         series.record(9, time: 1.1, interval: 1)
         series.record(3, time: 2, interval: 1)

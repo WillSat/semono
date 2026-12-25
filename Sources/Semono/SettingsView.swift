@@ -23,6 +23,8 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     case columns
     case menuBar
     case general
+    case monitoring
+    case maintenance
 
     var id: String { rawValue }
 
@@ -33,6 +35,8 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .columns: "rectangle.grid.2x2"
         case .menuBar: "menubar.rectangle"
         case .general: "gearshape"
+        case .monitoring: "waveform.path.ecg"
+        case .maintenance: "arrow.triangle.2.circlepath"
         }
     }
 
@@ -43,6 +47,8 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .columns: .green
         case .menuBar: .teal
         case .general: .indigo
+        case .monitoring: .orange
+        case .maintenance: .blue
         }
     }
 
@@ -53,6 +59,8 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .columns: "Columns"
         case .menuBar: "Menu Bar"
         case .general: "General"
+        case .monitoring: "Monitoring & Alerts"
+        case .maintenance: "Updates & Reset"
         }
     }
 
@@ -62,14 +70,16 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .appearance: "Background, display style and typography."
         case .columns: "Choose which metrics the HUD shows."
         case .menuBar: "What the menu bar icon readout shows."
-        case .general: "Startup, alerts, language, updates and reset."
+        case .general: "Choose whether to launch at login and set the interface language."
+        case .monitoring: "Manage monitoring history, system alerts and lid reminders."
+        case .maintenance: "Check for updates or restore the default settings."
         }
     }
 
     var group: SettingsGroup {
         switch self {
         case .hud, .appearance, .columns, .menuBar: .hud
-        case .general: .application
+        case .general, .monitoring, .maintenance: .application
         }
     }
 
@@ -180,6 +190,8 @@ struct SettingsView: View {
         case .columns: columnsPage
         case .menuBar: menuBarPage
         case .general: generalPage
+        case .monitoring: monitoringPage
+        case .maintenance: maintenancePage
         }
     }
 
@@ -215,30 +227,10 @@ struct SettingsView: View {
                         ForEach(SettingsStore.refreshOptions, id: \.self) { seconds in
                             Text("\(seconds)\(locale.localized("s"))").tag(seconds)
                         }
-                        Text(t("More…")).tag(SettingsStore.customRefreshTag)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
-                }
-
-                if settings.refreshInterval == SettingsStore.customRefreshTag {
-                    SettingsRow(
-                        title: t("Custom Interval"),
-                        description: t("0.10–100.00 seconds, two decimal places.")
-                    ) {
-                        customRefreshControl
-                    }
-                }
-
-                if settings.effectiveRefreshInterval < 1.0 {
-                    Label(
-                        t("Intervals below 1.00 s increase power consumption."),
-                        systemImage: "bolt.fill"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -323,40 +315,6 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private var customRefreshBinding: Binding<Double> {
-        Binding(
-            get: { SettingsStore.clampedRefreshSeconds(settings.refreshCustomSeconds) },
-            set: { settings.refreshCustomSeconds = SettingsStore.clampedRefreshSeconds($0) }
-        )
-    }
-
-    private var customRefreshControl: some View {
-        HStack(spacing: 8) {
-            TextField(
-                "",
-                value: customRefreshBinding,
-                format: .number.precision(.fractionLength(2))
-            )
-            .textFieldStyle(.roundedBorder)
-            .multilineTextAlignment(.trailing)
-            .font(.system(.callout, design: .monospaced))
-            .frame(width: 84)
-            .accessibilityLabel(Text(t("Custom Interval")))
-
-            Text(t("s"))
-                .foregroundStyle(.secondary)
-
-            Stepper(
-                "",
-                value: customRefreshBinding,
-                in: SettingsStore.refreshSecondsRange,
-                step: 0.10
-            )
-            .labelsHidden()
-            .accessibilityLabel(Text(t("Custom Interval")))
-        }
     }
 
     private var appearancePage: some View {
@@ -546,29 +504,6 @@ struct SettingsView: View {
                 )
             }
 
-            SettingsCard(title: t("Alerts"), icon: "bell.badge") {
-                SettingsToggleRow(title: t("System Alerts"),
-                                  description: t("Show banners for thermal or memory pressure and sustained high power."),
-                                  isOn: $settings.alertsEnabled)
-                if settings.alertsEnabled {
-                    SettingsRow(title: t("High Power"), description: t("Above this level for one minute while sampling.")) {
-                        Stepper("\(settings.powerAlertWatts) W", value: $settings.powerAlertWatts,
-                                in: 5...300, step: 5).monospacedDigit()
-                    }
-                }
-                if LidSleep.state != .unavailable {
-                    Divider()
-                    SettingsRow(title: t("Lid Reminder"),
-                                description: t("Also remind me when unplugging or quitting with sleep disabled.")) {
-                        Picker("", selection: $settings.lidReminderMinutes) {
-                            ForEach([0, 15, 30, 60, 120, 240], id: \.self) { n in
-                                Text(n == 0 ? t("No Timer") : "\(n) \(t("min"))").tag(n)
-                            }
-                        }.labelsHidden().frame(width: 130)
-                    }
-                }
-            }
-
             SettingsCard(title: t("Language"), icon: "globe") {
                 SettingsRow(
                     title: t("Language"),
@@ -587,7 +522,48 @@ struct SettingsView: View {
                     .fixedSize()
                 }
             }
+        }
+    }
 
+    private var monitoringPage: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SettingsCard(title: t("Data Monitor & Statistics"), icon: "chart.xyaxis.line") {
+                SettingsToggleRow(
+                    title: t("Save Monitoring History"),
+                    description: t("Keep 10-minute summaries for 24 hours and hourly summaries for six months on this Mac. Turning this off stops recording and keeps existing data."),
+                    isOn: $settings.saveMonitorHistory
+                )
+            }
+
+            SettingsCard(title: t("Alerts"), icon: "bell.badge") {
+                SettingsToggleRow(title: t("System Alerts"),
+                                  description: t("Show banners for thermal or memory pressure and sustained high power."),
+                                  isOn: $settings.alertsEnabled)
+                if settings.alertsEnabled {
+                    SettingsRow(title: t("High Power"), description: t("Above this level for one minute while sampling.")) {
+                        Stepper("\(settings.powerAlertWatts) W", value: $settings.powerAlertWatts,
+                                in: 5...300, step: 5).monospacedDigit()
+                    }
+                }
+            }
+
+            if LidSleep.state != .unavailable {
+                SettingsCard(title: t("Keep Awake with Lid Closed"), icon: "laptopcomputer") {
+                    SettingsRow(title: t("Lid Reminder"),
+                                description: t("Also remind me when unplugging or quitting with sleep disabled.")) {
+                        Picker("", selection: $settings.lidReminderMinutes) {
+                            ForEach([0, 15, 30, 60, 120, 240], id: \.self) { n in
+                                Text(n == 0 ? t("No Timer") : "\(n) \(t("min"))").tag(n)
+                            }
+                        }.labelsHidden().frame(width: 130)
+                    }
+                }
+            }
+        }
+    }
+
+    private var maintenancePage: some View {
+        VStack(alignment: .leading, spacing: 16) {
             SettingsCard(title: t("Updates"), icon: "arrow.triangle.2.circlepath") {
                 SettingsToggleRow(
                     title: t("Automatically Check for Updates"),
@@ -650,7 +626,7 @@ private struct SettingsSidebarRow: View {
                 .background(section.tint.opacity(0.13), in: .rect(cornerRadius: 5))
 
             Text(title)
-                .lineLimit(1)
+                .lineLimit(2)
 
             Spacer(minLength: 4)
         }

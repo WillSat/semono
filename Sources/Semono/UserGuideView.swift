@@ -150,9 +150,8 @@ struct UserGuideView: View {
             Label(t("Data Monitor & Statistics"), systemImage: "chart.xyaxis.line")
         }
         .controlSize(.large)
-        paragraph("Compare eight charts on one timeline from one minute to 24 hours. Hover to inspect a time, then click to pin it while scrolling.")
-        paragraph("Sort the top five processes by CPU or memory. On MacBooks, open Battery for charge, power, runtime and health.")
-        paragraph("History uses available readings from this session. Gaps indicate missing samples.")
+        paragraph("Choose a metric group to enlarge its chart. Hover to compare readings and click to pin a time across all eight groups.")
+        paragraph("Live Monitor keeps 15 minutes in memory. Enable Historical Statistics to save longer trends.")
         Divider()
         Button {
             WindowRouter.openTools?()
@@ -227,7 +226,7 @@ private extension SettingsSection {
         case .appearance: "Change the theme, opacity, font and size. Use blocks for percentages or blend colors as readings change."
         case .columns: "Start with the four default columns. Add Fans or Storage, or hide columns to make the HUD narrower."
         case .menuBar: "Pin one reading or choose Icon Only. Hide the HUD and close the monitors to pause sampling in Icon Only mode."
-        case .general: "Manage startup, alerts, lid reminders, language and updates, or restore defaults."
+        case .general, .monitoring, .maintenance: subtitleKey
         }
     }
 }

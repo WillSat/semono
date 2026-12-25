@@ -1,114 +1,209 @@
 import SwiftUI
 
+enum MonitorPage: String, CaseIterable, Identifiable {
+    case live = "Live Monitor"
+    case history = "Historical Statistics"
+
+    var id: Self { self }
+    var icon: String { self == .live ? "waveform.path.ecg" : "chart.bar.xaxis" }
+    var tint: Color { self == .live ? .blue : .indigo }
+}
+
+struct MonitorHeading<Controls: View>: View {
+    let page: MonitorPage
+    @ViewBuilder let controls: () -> Controls
+    @ObservedObject private var locale = LocaleManager.shared
+
+    private var title: some View {
+        HStack(spacing: 12) {
+            Image(systemName: page.icon)
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(page.tint)
+                .frame(width: 44, height: 44)
+                .background(page.tint.opacity(0.13), in: .rect(cornerRadius: 12))
+            Text(locale.localized(page.rawValue)).font(.system(size: 25, weight: .semibold))
+                .fixedSize().accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) { title; Spacer(minLength: 0); controls().fixedSize() }
+            VStack(alignment: .leading, spacing: 12) { title; controls() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct MonitorView: View {
     let coordinator: SamplingCoordinator
     @ObservedObject var history: MonitorHistory
     @ObservedObject private var locale = LocaleManager.shared
-    @State private var minutes = 1
-    @State private var expanded = false
+    @State private var selection: MonitorPage? = .live
     @State private var suspended = false
     @State private var visible = false
-
-    private func t(_ key: String) -> String { locale.localized(key) }
-
-    @State private var tab = "Trends"
-    @State private var cursor = ChartCursor()
+    @State private var minutes = 1
+    @State private var group = MonitorGroup.processors
+    @State private var historySelection = HistoryMetricSelection()
+    @State private var historyRange = HistoryRange.month
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Picker("", selection: $tab) {
-                    ForEach(["Trends", "Processes", "Battery"], id: \.self) { key in
-                        Text(t(key)).tag(key)
+        NavigationSplitView {
+            List(selection: $selection) {
+                ForEach(MonitorPage.allCases) { page in
+                    HStack(spacing: 9) {
+                        Image(systemName: page.icon)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(page.tint)
+                            .frame(width: 20, height: 20)
+                            .background(page.tint.opacity(0.13), in: .rect(cornerRadius: 5))
+                        Text(locale.localized(page.rawValue)).lineLimit(2)
+                        Spacer(minLength: 4)
                     }
-                }
-                .labelsHidden().pickerStyle(.segmented).fixedSize()
-                Spacer()
-                if tab == "Trends" {
-                    Picker(t("Time Range"), selection: $minutes) {
-                        ForEach([1, 5, 15, 60, 360, 720, 1440], id: \.self) { value in
-                            Text(value < 60 ? "\(value) \(t("min"))" : "\(value / 60) \(t("hr"))")
-                                .tag(value)
-                        }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 490)
+                    .padding(.vertical, 3)
+                    .tag(page)
                 }
             }
-            .padding(.horizontal, 20).padding(.vertical, 12)
-            Divider()
-            switch tab {
-            case "Processes": ProcessPanel(active: visible && !suspended)
-            case "Battery": BatteryPanel(active: visible && !suspended, history: history)
-            default: trends
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 176, ideal: 204, max: 260)
+        } detail: {
+            Group {
+                if selection == .history {
+                    HistoryPanel(history: history, active: visible && !suspended,
+                                 selection: $historySelection, range: $historyRange) {
+                        group = MonitorGroup.allCases.first { $0.metrics.contains(historySelection.metric) } ?? .processors
+                        minutes = min(minutes, 15)
+                        selection = .live
+                    }
+                } else {
+                    LiveMonitorPanel(history: history, minutes: $minutes, group: $group)
+                }
             }
+            .padding(.horizontal, 22).padding(.top, 18)
+            .frame(maxWidth: 1180, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .frame(minWidth: 900, minHeight: 640)
-        .navigationTitle(t("Data Monitor & Statistics"))
+        .navigationSplitViewStyle(.balanced)
+        .navigationTitle(locale.localized("Data Monitor & Statistics"))
+        .frame(minWidth: 930, minHeight: 640)
         .background(WindowRegistration(window: .monitor))
         .background(MonitorVisibility { visible = $0 })
         .onReceive(coordinator.$suspended) { suspended = $0 }
-        .onChange(of: visible) { _, value in coordinator.setMonitorVisible(value) }
-        .onChange(of: minutes) { cursor.reset() }
-        .onChange(of: tab) { cursor.reset() }
+        .onChange(of: visible && selection != .history) { _, value in coordinator.setMonitorVisible(value) }
+        .onChange(of: selection) { old, page in if page == nil { selection = old ?? .live } }
+        .onChange(of: history.enabled) { if !history.enabled && minutes > 15 { minutes = 15 } }
         .onDisappear { visible = false; coordinator.setMonitorVisible(false) }
     }
+}
 
-    private var trends: some View {
-        VStack(spacing: 0) {
-            TimelineStatus(cursor: cursor, end: history.end, duration: Double(minutes * 60))
-                .padding(.horizontal, 22).padding(.top, 10)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .top, spacing: 14) {
-                        panel("Temperature Trend", "thermometer.medium", [.cpuTemp, .gpuTemp, .battery])
-                        panel("Processor Usage", "cpu", [.cpu, .gpu])
-                    }
-                    HStack(alignment: .top, spacing: 14) {
-                        panel("Power Draw", "bolt.fill", [.power])
-                        panel("Memory Usage", "memorychip", [.memory])
-                    }
-                    HStack(alignment: .top, spacing: 14) {
-                        panel("Network", "network", [.download, .upload])
-                        panel("Disk Activity", "internaldrive", [.read, .write])
-                    }
-                    HStack(alignment: .top, spacing: 14) {
-                        panel("Compressed Memory & Swap", "memorychip", [.compressed, .swap])
-                        panel("Fan Speed", "fan", [.fan1, .fan2])
-                    }
-                    sensorDetails
-                    Label(t("History uses available readings from this session. Gaps indicate missing samples."), systemImage: "info.circle")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                .padding(20)
-            }
+enum MonitorGroup: String, CaseIterable, Identifiable {
+    case processors = "Processor Usage", memory = "Memory Usage", temperature = "Temperature Trend"
+    case power = "Power Draw", network = "Network", disk = "Disk Activity"
+    case virtualMemory = "Compressed Memory & Swap", fans = "Fan Speed"
+
+    var id: Self { self }
+    var metrics: [MonitorMetric] {
+        switch self {
+        case .processors: [.cpu, .gpu]
+        case .memory: [.memory]
+        case .temperature: [.cpuTemp, .gpuTemp, .battery]
+        case .power: [.power]
+        case .network: [.download, .upload]
+        case .disk: [.read, .write]
+        case .virtualMemory: [.compressed, .swap]
+        case .fans: [.fan1, .fan2]
         }
     }
 
-    private func panel(_ title: String, _ symbol: String, _ metrics: [MonitorMetric]) -> some View {
-        let end = history.end
+    var symbol: String {
+        switch self {
+        case .processors: "cpu"
+        case .memory: "memorychip"
+        case .temperature: "thermometer.medium"
+        case .power: "bolt.fill"
+        case .network: "arrow.up.arrow.down"
+        case .disk: "internaldrive"
+        case .virtualMemory: "square.stack.3d.up"
+        case .fans: "fan"
+        }
+    }
+}
+
+struct LiveMonitorPanel: View {
+    @ObservedObject var history: MonitorHistory
+    @Binding var minutes: Int
+    @Binding var group: MonitorGroup
+    @ObservedObject private var locale = LocaleManager.shared
+    @State private var expanded = false
+    @State private var cursor = ChartCursor()
+
+    private func t(_ key: String) -> String { locale.localized(key) }
+
+    var body: some View {
         let duration = Double(minutes * 60)
-        let rows = metrics.map { metric in
+        let end = history.end
+        let rows = MonitorMetric.allCases.map { metric in
             MonitorRow(metric: metric, current: history[metric].current,
                        samples: history[metric].samples(endingAt: end, duration: duration))
         }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label(t(title), systemImage: symbol).font(.headline)
-                Spacer()
-                if metrics.first == .fan1 { Text("RPM").font(.caption).foregroundStyle(.secondary) }
+        VStack(spacing: 16) {
+            MonitorHeading(page: .live) {
+                Picker(t("Time Range"), selection: $minutes) {
+                    ForEach(history.enabled ? [1, 5, 15, 60, 360, 720, 1440] : [1, 5, 15], id: \.self) { value in
+                        Text(value < 60 ? "\(value) \(t("min"))" : "\(value / 60) \(t("hr"))").tag(value)
+                    }
+                }.pickerStyle(.segmented).labelsHidden()
+            }
+            ScrollView {
+                VStack(spacing: 14) {
+                    focus(group.metrics.map { rows[$0.rawValue] }, end: end, duration: duration)
+                    Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                        ForEach(0..<2, id: \.self) { section in
+                            GridRow {
+                                ForEach(MonitorGroup.allCases.dropFirst(section * 4).prefix(4)) { item in
+                                    let series = item.metrics.map { rows[$0.rawValue] }
+                                    Button { group = item } label: {
+                                        MetricTile(title: t(item.rawValue), symbol: item.symbol, rows: series,
+                                                   selected: item == group, cursor: cursor, end: end, duration: duration)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(([t(item.rawValue)] + item.metrics.map { t($0.name) }).joined(separator: " · "))
+                                    .accessibilityAddTraits(item == group ? .isSelected : [])
+                                }
+                            }
+                        }
+                    }
+                    sensorDetails
+                    Label(t(history.enabled ? "Longer charts use 10-minute summaries. Gaps indicate missing readings." : "Live Monitor keeps 15 minutes in memory. Enable Historical Statistics to save longer trends."), systemImage: "info.circle")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(.bottom, 20)
+            }
+        }
+        .onChange(of: minutes) { cursor.reset() }
+    }
+
+    private func focus(_ rows: [MonitorRow], end: Double, duration: Double) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Label(t(group.rawValue), systemImage: group.symbol)
+                    .font(.headline).foregroundStyle(.primary).layoutPriority(1)
+                Spacer(minLength: 4)
+                TimelineStatus(cursor: cursor, end: end, duration: duration)
             }
             TrendPlot(rows: rows, start: end - duration, end: end)
                 .overlay { PlotCursor(cursor: cursor, rows: rows, end: end, duration: duration) }
-                .frame(height: 134)
+                .frame(height: 158)
                 .overlay {
                     if rows.allSatisfy({ $0.samples.isEmpty }) {
                         Text(t("No sensor data")).foregroundStyle(.secondary).allowsHitTesting(false)
                     }
                 }
-            Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 7) {
+            Divider()
+            Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 5) {
                 GridRow {
-                    Color.clear.frame(height: 1)
+                    Text(group == .fans ? "RPM" : "").font(.caption).foregroundStyle(.secondary)
                     CursorHeading(cursor: cursor)
                     ForEach(["Minimum", "Average", "Maximum"], id: \.self) { key in
                         Text(t(key)).font(.caption).foregroundStyle(.secondary)
@@ -119,22 +214,18 @@ struct MonitorView: View {
                     GridRow {
                         HStack(spacing: 6) {
                             Circle().fill(row.metric.tint).frame(width: 8, height: 8)
-                            Text(t(row.metric.name)).lineLimit(1)
-                        }
-                        .gridColumnAlignment(.leading)
+                            Text(t(row.metric.name))
+                        }.gridColumnAlignment(.leading)
                         CursorValue(cursor: cursor, row: row, end: end, duration: duration)
                         Text(row.display(row.minimum))
                         Text(row.display(row.average))
                         Text(row.display(row.maximum))
                     }
-                    .font(.callout.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.78)
-                    .frame(height: 16)
+                    .font(.callout.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
                     .accessibilityElement(children: .combine)
                 }
-            }
-            .frame(minHeight: metrics.count > 1 ? 85 : nil, alignment: .top)
-        }
-        .monitorPanel()
+            }.frame(height: 80, alignment: .top)
+        }.monitorPanel()
     }
 
     private var sensorDetails: some View {
@@ -189,6 +280,89 @@ struct MonitorView: View {
 
 }
 
+private struct MetricTile: View {
+    let title: String
+    let symbol: String
+    let rows: [MonitorRow]
+    let selected: Bool
+    let cursor: ChartCursor
+    let end: Double
+    let duration: Double
+    @State private var hovering = false
+
+    var body: some View {
+        let tint = rows.first?.metric.tint ?? .accentColor
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).foregroundStyle(tint)
+                Text(title).lineLimit(1).minimumScaleFactor(0.82)
+                Spacer(minLength: 0)
+            }.font(.callout.weight(.semibold))
+            Sparkline(rows: rows, end: end, duration: duration)
+                .frame(height: 29)
+            HStack(spacing: 6) {
+                ForEach(rows) { row in
+                    HStack(spacing: 3) {
+                        if rows.count > 1 { Circle().fill(row.metric.tint).frame(width: 6, height: 6) }
+                        CursorValue(cursor: cursor, row: row, end: end, duration: duration, compact: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: rows.count > 1 ? 12 : 15, weight: .medium, design: .rounded).monospacedDigit())
+            .lineLimit(1).minimumScaleFactor(0.7).frame(height: 18)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 11)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(selected ? 0.06 : 0), in: .rect(cornerRadius: 13))
+        .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 13))
+        .overlay {
+            RoundedRectangle(cornerRadius: 13)
+                .strokeBorder(selected ? tint : Color(nsColor: .separatorColor).opacity(hovering ? 1 : 0.45),
+                              lineWidth: selected ? 1.6 : 0.75)
+        }
+        .contentShape(.rect(cornerRadius: 13))
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Share the focused plot's domain. Break the path at missing samples and
+/// retain isolated readings even when there is no line to draw yet.
+private struct Sparkline: View {
+    let rows: [MonitorRow]
+    let end: TimeInterval
+    let duration: TimeInterval
+    var body: some View {
+        let scale = TrendPlot.bounds(rows)
+        Canvas { context, size in
+            let baseline = CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)
+            context.fill(Path(baseline), with: .color(.secondary.opacity(0.13)))
+            for row in rows {
+                var line = Path()
+                var dots = Path()
+                var previous: Int?
+                for sample in row.samples {
+                    let x = 2 + (size.width - 4) * (1 - (end - sample.end) / duration)
+                    let y = 2 + (size.height - 4) * (scale.upperBound - sample.mean) / (scale.upperBound - scale.lowerBound)
+                    let point = CGPoint(x: x, y: y)
+                    if previous == sample.segment { line.addLine(to: point) }
+                    else {
+                        line.move(to: point)
+                        dots.addEllipse(in: CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
+                    }
+                    previous = sample.segment
+                }
+                if let last = line.currentPoint {
+                    dots.addEllipse(in: CGRect(x: last.x - 2, y: last.y - 2, width: 4, height: 4))
+                }
+                context.stroke(line, with: .color(row.metric.tint), style: .init(lineWidth: 1.4, lineJoin: .round))
+                context.fill(dots, with: .color(row.metric.tint))
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
 extension View {
     func monitorPanel() -> some View {
         padding(16)
@@ -200,7 +374,7 @@ extension View {
     }
 }
 
-private extension MonitorMetric {
+extension MonitorMetric {
     static func temperature(_ source: TemperatureSource) -> Self {
         switch source {
         case .cpu: .cpuTemp
@@ -229,12 +403,17 @@ private extension MonitorMetric {
 
     var tint: Color {
         switch self {
-        case .cpu, .cpuTemp: .orange
-        case .gpu, .gpuTemp: .indigo
+        case .cpu: .blue
+        case .cpuTemp: .orange
+        case .gpu: .purple
+        case .gpuTemp: .red
         case .battery: .teal
-        case .memory: .blue
+        case .memory: .indigo
         case .power: .green
-        case .download, .read, .fan1, .compressed: .blue
+        case .download: .teal
+        case .read: .cyan
+        case .fan1: .mint
+        case .compressed: .purple
         case .upload, .write, .fan2, .swap: .pink
         }
     }
@@ -242,12 +421,19 @@ private extension MonitorMetric {
     var isRate: Bool { [.upload, .download, .read, .write].contains(self) }
     var isBytes: Bool { isRate || self == .compressed || self == .swap }
 
-    func format(_ value: Double) -> String {
+    func format(_ value: Double) -> String { format(value, compact: false) }
+
+    func format(_ value: Double, compact: Bool) -> String {
+        if compact, self == .cpuTemp || self == .gpuTemp || self == .battery {
+            return value.formatted(.number.precision(.fractionLength(0))) + "°"
+        }
         if isBytes {
             let index = [1e12, 1e9, 1e6, 1e3].filter { value >= $0 }.count
             let scaled = value / pow(1000, Double(index))
             let unit = ["B", "KB", "MB", "GB", "TB"][index]
-            return scaled.formatted(.number.precision(.fractionLength(0...1))) + " " + unit + (isRate ? "/s" : "")
+            let decimals = compact && scaled >= 100 ? 0 : 1
+            let number = scaled.formatted(.number.precision(.fractionLength(0...decimals)))
+            return number + (compact ? "" : " ") + unit + (isRate ? "/s" : "")
         }
         if self == .fan1 || self == .fan2 { return value.formatted(.number.precision(.fractionLength(0))) }
         return value.formatted(.number.precision(.fractionLength(1))) + unit
@@ -276,20 +462,20 @@ private struct MonitorRow: Identifiable {
         self.metric = metric
         self.current = current
         self.samples = samples
-        minimum = samples.lazy.map(\.minimum).min()
-        maximum = samples.lazy.map(\.maximum).max()
-        let count = samples.reduce(0) { $0 + $1.count }
-        average = count > 0 ? samples.reduce(0) { $0 + $1.sum } / Double(count) : nil
+        let total = samples.reduce(into: MonitorBucket()) { $0.merge($1) }
+        minimum = total.count > 0 ? total.minimum : nil
+        maximum = total.count > 0 ? total.maximum : nil
+        average = total.count > 0 ? total.mean : nil
     }
 
-    func display(_ value: Double?) -> String {
+    func display(_ value: Double?, compact: Bool = false) -> String {
         guard let value else { return "—" }
-        return metric.format(value)
+        return metric.format(value, compact: compact)
     }
 }
 
 /// Batch line segments into paths, without a SwiftUI view per sample. A faint
-/// min/max stroke preserves brief spikes in the minute-resolution overview.
+/// min/max stroke preserves brief spikes in the 10-minute overview.
 private struct TrendPlot: View {
     let rows: [MonitorRow]
     let start: TimeInterval
@@ -435,9 +621,10 @@ private struct TimelineStatus: View {
     var body: some View {
         let time = cursor.time(end: end, duration: duration)
         HStack {
-            Label(locale.localized("Hover to compare readings. Click to pin."), systemImage: "cursorarrow")
-                .foregroundStyle(.secondary)
-            Spacer()
+            if cursor.pinned == nil && cursor.fraction == nil {
+                Text(locale.localized("Hover to compare readings. Click to pin."))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
             if cursor.pinned != nil {
                 Button(locale.localized("Live")) { cursor.reset() }.controlSize(.small)
             }
@@ -450,7 +637,7 @@ private struct TimelineStatus: View {
                 }.foregroundStyle(time == nil ? Color.secondary : Color.accentColor)
             }
         }
-        .font(.callout).frame(height: 22)
+        .font(.callout).frame(height: 22).fixedSize(horizontal: false, vertical: true)
         .onChange(of: end) {
             if let pin = cursor.pinned, pin < end - duration || pin > end { cursor.reset() }
         }
@@ -473,11 +660,12 @@ private struct CursorValue: View {
     let row: MonitorRow
     let end: Double
     let duration: Double
+    var compact = false
 
     var body: some View {
         let time = cursor.time(end: end, duration: duration)
         let value = time.flatMap { MonitorSeries.value(at: $0, in: row.samples, duration: duration) }
-        Text(row.display(time == nil ? row.current : value)).fontWeight(.semibold)
+        Text(row.display(time == nil ? row.current : value, compact: compact)).fontWeight(.semibold)
             .foregroundStyle(time == nil ? Color.primary : Color.accentColor)
     }
 }
