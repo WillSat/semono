@@ -33,6 +33,13 @@ jobs:
         run: |
           plutil -lint .build/Semono.app/Contents/Info.plist
           codesign --verify --deep --strict .build/Semono.app
+          widget=.build/Semono.app/Contents/PlugIns/SemonoWidget.appex
+          test -x "$widget/Contents/MacOS/SemonoWidget"
+          codesign --verify --strict "$widget"
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$widget/Contents/Info.plist")" = com.apple.widgetkit-extension
+          for key in CFBundleVersion CFBundleShortVersionString; do
+            test "$(plutil -extract "$key" raw "$widget/Contents/Info.plist")" = "$(plutil -extract "$key" raw .build/Semono.app/Contents/Info.plist)"
+          done
           test -x .build/Semono.app/Contents/MacOS/stats_helper
           printf '1 hello\n2 gpu+power\n3 gpu+disk\n4 power+disk\n' |
             .build/Semono.app/Contents/MacOS/stats_helper |

@@ -1,3 +1,4 @@
+import WidgetSupport
 import Foundation
 import Darwin
 import Dispatch

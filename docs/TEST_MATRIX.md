@@ -204,6 +204,19 @@ only real hardware and Spaces can exercise.
   then test all three quit choices. Cancel authorization when restoring
   and confirm the app stays open. Restore normal sleep after testing.
 
+## Storage & Memory widget
+
+- Launch the app bundle, then check the widget gallery for Semono. Add the
+  small widget. Check light, dark and tinted styles and all six languages.
+- In WidgetKit Simulator, compare Snapshot with Timeline. Check that the
+  timeline shows live disk space and only measured memory samples. Verify
+  that the preview graph never enters history. Click through to Data Monitor.
+- With a team-signed build, quit and relaunch after collecting a few minutes
+  of readings. Check that the widget keeps those minutes while Data Monitor
+  starts a new session. Check gaps after sleep and expiry after 24 hours.
+- With an ad-hoc build, check that the widget can still collect readings on
+  its own timeline with the host closed.
+
 ## Preferences and updates
 
 - Restore defaults after customizing screen corners. Confirm they reset

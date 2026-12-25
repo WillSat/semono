@@ -3,5 +3,6 @@
 *.app/
 .DS_Store
 .swiftpm/
+xcuserdata/
 .opencode/
 .zcode/

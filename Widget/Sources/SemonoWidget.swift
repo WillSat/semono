@@ -1,0 +1,58 @@
+import SwiftUI
+import WidgetKit
+
+struct StorageEntry: TimelineEntry, Sendable {
+    let date: Date
+    let disk: DiskSpace?
+    let memory: MemoryDay
+    let language: String?
+
+    static var example: Self {
+        let hours: [Double?] = [0.35, 0.37, 0.32, 0.36, 0.42, 0.41, 0.39, 0.48,
+                                0.52, 0.67, 0.56, 0.58, 0.6, 0.66, 0.53, 0.44,
+                                0.48, 0.54, 0.56, 0.71, 0.77, 0.65, 0.58, 0.57]
+        return Self(date: .now, disk: DiskSpace(available: 186_000_000_000, total: 494_000_000_000),
+                    memory: MemoryDay(average: 0.52, hours: hours, count: 1440), language: nil)
+    }
+}
+
+struct StorageProvider: TimelineProvider {
+    func placeholder(in context: Context) -> StorageEntry { .example }
+
+    func getSnapshot(in context: Context, completion: @escaping @Sendable (StorageEntry) -> Void) {
+        completion(context.isPreview ? .example : current(record: false))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<StorageEntry>) -> Void) {
+        let entry = current(record: true)
+        completion(Timeline(entries: [entry], policy: .after(entry.date.addingTimeInterval(1800))))
+    }
+
+    private func current(record: Bool) -> StorageEntry {
+        let now = Date()
+        let host = WidgetHistory.load(from: WidgetFiles.sharedHistory)
+        let file = URL.applicationSupportDirectory.appendingPathComponent("widget-samples-v1.plist")
+        var local = WidgetHistory.load(from: file)
+        if record, let memory = MemoryReader.read(), local.record(memory.fraction, at: now) {
+            try? local.save(to: file)
+        }
+        return StorageEntry(date: now, disk: .startupVolume(),
+                            memory: host.summary(at: now, fallback: local), language: host.language)
+    }
+}
+
+@main
+struct SemonoWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetFiles.kind, provider: StorageProvider()) { entry in
+            StorageCard(entry: entry)
+                .widgetURL(URL(string: "semono://monitor"))
+                .containerBackground(for: .widget) {
+                    WidgetBackground()
+                }
+        }
+        .configurationDisplayName("Storage & Memory")
+        .description("Available startup disk space and average memory use over the last 24 hours.")
+        .supportedFamilies([.systemSmall])
+    }
+}

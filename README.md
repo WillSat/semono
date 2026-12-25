@@ -74,6 +74,22 @@ minimized or fully covered, only readings already requested by the HUD or
 menu bar enter history. Display sleep pauses sampling. Gaps are expected,
 and quitting clears history.
 
+### Storage & Memory widget
+
+Launch Semono once. Control-click the desktop, choose **Edit Widgets**,
+search for **Semono** and add the small **Storage & Memory** widget.
+The bar shows available space on the startup disk. The percentage shows
+average memory use over the last 24 hours. Each column covers one hour,
+with the newest hour on the right. A dim dot marks an hour without data.
+Click the widget to open Data Monitor.
+
+The widget keeps its own local history across launches. It averages only
+sampled minutes, so it starts with the first reading and skips gaps.
+It requests a refresh every 30 minutes. macOS schedules the actual updates.
+With an Apple signing identity, the app also shares up to one reading per
+minute whenever it collects memory data. Ad-hoc builds use only the readings
+the widget can collect on its own timeline.
+
 ### Alerts
 
 **Settings → General → System Alerts** is on by default. Local banners
@@ -173,6 +189,10 @@ Requires macOS 26+ and an Xcode toolchain (Swift 6).
 open .build/Semono.app
 swift test
 ```
+
+To test shared history locally, set `SIGN_IDENTITY` to an Apple Development
+identity when running `./build.sh debug`. The build script signs the app and
+the WidgetKit extension with the same App Group.
 
 For a signed release:
 

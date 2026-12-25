@@ -17,6 +17,7 @@ final class SamplingCoordinator: ObservableObject {
     let history = MonitorHistory()
     private var surfaceFlags = Sampler.Flags.none
     private(set) var monitorVisible = false
+    var onMemorySample: ((Double, Date) -> Void)?
     var onPowerSample: ((Double?, TimeInterval) -> Void)?
     var onMonitorChange: (() -> Void)?
     private var interval = TimeInterval(SettingsStore.Defaults.refreshInterval)
@@ -201,8 +202,12 @@ final class SamplingCoordinator: ObservableObject {
                     if due.temperature != nil {
                         timing.lastTemperature = completed
                     }
+                    let date = Date()
+                    if due.collectMemory, let usage = sample.memoryUsage {
+                        self?.onMemorySample?(usage, date)
+                    }
                     self?.history.record(sample, flags: due, interval: monitorVisible ? temperatureInterval : regularInterval,
-                                         temperatureInterval: temperatureInterval, visible: monitorVisible)
+                                         temperatureInterval: temperatureInterval, visible: monitorVisible, date: date)
                     self?.sampler = working
                 }
                 if regularDue {

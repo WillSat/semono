@@ -10,8 +10,13 @@ let package = Package(
         .executable(name: "Semono", targets: ["Semono"])
     ],
     targets: [
+        .target(
+            name: "WidgetSupport",
+            swiftSettings: [.unsafeFlags(["-application-extension"])]
+        ),
         .executableTarget(
             name: "Semono",
+            dependencies: ["WidgetSupport"],
             resources: [
                 .process("Resources")
             ],
@@ -28,7 +33,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SemonoTests",
-            dependencies: ["Semono", "stats_helper"]
+            dependencies: ["Semono", "stats_helper", "WidgetSupport"]
         )
     ]
 )

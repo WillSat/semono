@@ -1,0 +1,114 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000001 = {isa = PBXBuildFile; fileRef = A20000000000000000000001; };
+		A10000000000000000000002 = {isa = PBXBuildFile; fileRef = A20000000000000000000002; };
+		A10000000000000000000003 = {isa = PBXBuildFile; fileRef = A20000000000000000000003; };
+		A10000000000000000000004 = {isa = PBXBuildFile; fileRef = A20000000000000000000004; };
+		A10000000000000000000005 = {isa = PBXBuildFile; fileRef = A30000000000000000000002; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A20000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SemonoWidget.swift; sourceTree = "<group>"; };
+		A20000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/StorageCard.swift; sourceTree = "<group>"; };
+		A20000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../Sources/WidgetSupport/MemoryReader.swift; sourceTree = "<group>"; };
+		A20000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../Sources/WidgetSupport/WidgetStats.swift; sourceTree = "<group>"; };
+		A20000000000000000000005 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = SemonoWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A20000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widget.entitlements; sourceTree = "<group>"; };
+		A20000000000000000000011 = {isa = PBXFileReference; name = en; path = Resources/en.lproj/Localizable.strings; lastKnownFileType = text.plist.strings; sourceTree = "<group>"; };
+		A20000000000000000000012 = {isa = PBXFileReference; name = "zh-Hans"; path = "Resources/zh-Hans.lproj/Localizable.strings"; lastKnownFileType = text.plist.strings; sourceTree = "<group>"; };
+		A20000000000000000000013 = {isa = PBXFileReference; name = "zh-Hant"; path = "Resources/zh-Hant.lproj/Localizable.strings"; lastKnownFileType = text.plist.strings; sourceTree = "<group>"; };
+		A20000000000000000000014 = {isa = PBXFileReference; name = ja; path = Resources/ja.lproj/Localizable.strings; lastKnownFileType = text.plist.strings; sourceTree = "<group>"; };
+		A20000000000000000000015 = {isa = PBXFileReference; name = ko; path = Resources/ko.lproj/Localizable.strings; lastKnownFileType = text.plist.strings; sourceTree = "<group>"; };
+		A20000000000000000000016 = {isa = PBXFileReference; name = es; path = Resources/es.lproj/Localizable.strings; lastKnownFileType = text.plist.strings; sourceTree = "<group>"; };
+		A20000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Widget.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+		A30000000000000000000001 = {
+			isa = PBXGroup;
+			children = (A20000000000000000000001, A20000000000000000000002,
+				A20000000000000000000003, A20000000000000000000004,
+				A20000000000000000000006, A20000000000000000000007,
+				A30000000000000000000002, A20000000000000000000008, A20000000000000000000005);
+			sourceTree = "<group>";
+		};
+		A30000000000000000000002 = {
+			isa = PBXVariantGroup;
+			children = (A20000000000000000000011, A20000000000000000000012,
+				A20000000000000000000013, A20000000000000000000014,
+				A20000000000000000000015, A20000000000000000000016);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		A40000000000000000000001 = {
+			isa = PBXSourcesBuildPhase;
+			files = (A10000000000000000000001, A10000000000000000000002,
+				A10000000000000000000003, A10000000000000000000004);
+		};
+		A40000000000000000000002 = {
+			isa = PBXResourcesBuildPhase;
+			files = (A10000000000000000000005);
+		};
+		A50000000000000000000001 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A60000000000000000000002;
+			buildPhases = (A40000000000000000000001, A40000000000000000000002);
+			buildRules = ();
+			dependencies = ();
+			name = SemonoWidget;
+			productName = SemonoWidget;
+			productReference = A20000000000000000000005;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A50000000000000000000002 = {
+			isa = PBXProject;
+			buildConfigurationList = A60000000000000000000001;
+			developmentRegion = en;
+			knownRegions = (en, "zh-Hans", "zh-Hant", ja, ko, es);
+			mainGroup = A30000000000000000000001;
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A50000000000000000000001);
+		};
+		A60000000000000000000001 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A70000000000000000000001, A70000000000000000000002);
+			defaultConfigurationName = Release;
+		};
+		A60000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A70000000000000000000003, A70000000000000000000004);
+			defaultConfigurationName = Release;
+		};
+		A70000000000000000000001 = {
+			isa = XCBuildConfiguration;
+			buildSettings = { SDKROOT = macosx; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; };
+			name = Debug;
+		};
+		A70000000000000000000002 = {
+			isa = XCBuildConfiguration;
+			buildSettings = { SDKROOT = macosx; SWIFT_COMPILATION_MODE = wholemodule; };
+			name = Release;
+		};
+		A70000000000000000000003 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A20000000000000000000008;
+			buildSettings = {};
+			name = Debug;
+		};
+		A70000000000000000000004 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A20000000000000000000008;
+			buildSettings = {};
+			name = Release;
+		};
+	};
+	rootObject = A50000000000000000000002;
+}

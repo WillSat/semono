@@ -65,7 +65,7 @@ if ! [[ "$BUILD_NUM" =~ ^[0-9]+$ ]] || [ "$BUILD_NUM" -lt 1 ]; then
 fi
 echo "==> Version: ${VERSION} (${BUILD_NUM})"
 
-BUNDLE_DIR=".build/${APP_NAME}.app"
+BUNDLE_DIR="${SEMONO_OUTPUT_DIR:-.build}/${APP_NAME}.app"
 rm -rf "$BUNDLE_DIR"
 mkdir -p "${BUNDLE_DIR}/Contents/MacOS"
 mkdir -p "${BUNDLE_DIR}/Contents/Resources"
@@ -130,6 +130,15 @@ cat > "${BUNDLE_DIR}/Contents/Info.plist" << PLIST
     <string>Semono</string>
     <key>CFBundleIdentifier</key>
     <string>com.semono.app</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.semono.app</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>semono</string></array>
+        </dict>
+    </array>
     <key>CFBundleName</key>
     <string>Semono</string>
     <key>CFBundleDisplayName</key>
@@ -154,24 +163,56 @@ cat > "${BUNDLE_DIR}/Contents/Info.plist" << PLIST
 </plist>
 PLIST
 
-# Sign the bundle. Ad-hoc signing is enough for local runs, but SMAppService
-# login items and Gatekeeper distribution need a Developer ID Application
-# identity with Hardened Runtime. Sign the nested helper first, then the app;
-# `--deep` is kept for the ad-hoc path only.
+# Build a native XPC app extension with Xcode's entry point and metadata.
+WIDGET_CONFIG=Release
+if [ "$BUILD_CONFIG" = debug ]; then WIDGET_CONFIG=Debug; fi
+WIDGET_BUILD="$PWD/.build/widget-products"
+xcodebuild -quiet -project Widget/SemonoWidget.xcodeproj -target SemonoWidget \
+    -configuration "$WIDGET_CONFIG" CODE_SIGNING_ALLOWED=NO \
+    SYMROOT="$WIDGET_BUILD" OBJROOT="$PWD/.build/widget-intermediates" \
+    MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUM" build
+WIDGET_DIR="$BUNDLE_DIR/Contents/PlugIns/SemonoWidget.appex"
+mkdir -p "$BUNDLE_DIR/Contents/PlugIns"
+ditto "$WIDGET_BUILD/$WIDGET_CONFIG/SemonoWidget.appex" "$WIDGET_DIR"
+WIDGET_INFO="$WIDGET_DIR/Contents/Info.plist"
+
 SIGN_IDENTITY="${SIGN_IDENTITY:-}"
+SIGN_ARGS=(--force --sign "${SIGN_IDENTITY:--}")
 if [ -n "$SIGN_IDENTITY" ]; then
-    echo "==> Signing with Developer ID: ${SIGN_IDENTITY}"
-    if [ -f "$HELPER_DST" ]; then
-        codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$HELPER_DST"
-    fi
-    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "${BUNDLE_DIR}"
-else
-    if ! codesign --force --deep --sign - "${BUNDLE_DIR}" >/dev/null 2>&1; then
-        echo "==> error: ad-hoc codesign failed" >&2
+    SIGN_ARGS+=(--options runtime)
+    if [ "$BUILD_CONFIG" = release ]; then SIGN_ARGS+=(--timestamp); fi
+fi
+if [ -f "$HELPER_DST" ]; then
+    codesign "${SIGN_ARGS[@]}" "$HELPER_DST"
+fi
+
+WIDGET_ENTITLEMENTS="$BIN_DIR/SemonoWidget.entitlements"
+APP_ENTITLEMENTS="$BIN_DIR/Semono.entitlements"
+cp Widget/Widget.entitlements "$WIDGET_ENTITLEMENTS"
+APP_ARGS=("${SIGN_ARGS[@]}")
+if [ -n "$SIGN_IDENTITY" ]; then
+    # macOS supports a Team-ID-prefixed group without a provisioning profile.
+    # Derive the team from the selected identity, never from the build machine.
+    TEAM=$(codesign -dv "$HELPER_DST" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+    if ! [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
+        echo "==> error: expected an Apple signing identity with a Team ID" >&2
         exit 1
     fi
-    echo "==> Ad-hoc codesigned (set SIGN_IDENTITY for a Developer ID build)"
+    GROUP="$TEAM.com.semono.shared"
+    plutil -create xml1 "$APP_ENTITLEMENTS"
+    for file in "$APP_ENTITLEMENTS" "$WIDGET_ENTITLEMENTS"; do
+        /usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups array' \
+            -c "Add :com.apple.security.application-groups:0 string $GROUP" "$file"
+    done
+    for file in "$BUNDLE_DIR/Contents/Info.plist" "$WIDGET_INFO"; do
+        plutil -insert SemonoWidgetGroup -string "$GROUP" "$file"
+    done
+    APP_ARGS+=(--entitlements "$APP_ENTITLEMENTS")
 fi
+codesign "${SIGN_ARGS[@]}" --entitlements "$WIDGET_ENTITLEMENTS" "$WIDGET_DIR"
+codesign "${APP_ARGS[@]}" "$BUNDLE_DIR"
+plutil -lint "$WIDGET_INFO"
+codesign --verify --strict "$WIDGET_DIR"
 
 plutil -lint "${BUNDLE_DIR}/Contents/Info.plist"
 codesign --verify --deep --strict "${BUNDLE_DIR}"

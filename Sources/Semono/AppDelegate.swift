@@ -6,6 +6,7 @@ import os
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let alerts = SystemAlerts()
+    private let widgetRecorder = WidgetRecorder()
     let metrics = SamplingCoordinator()
     private lazy var hud = HUDWindowController(metrics: metrics)
     private lazy var statusBar = StatusBarController(metrics: metrics)
@@ -32,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pruneLegacyDefaults()
         registerFont()
         alerts.configure()
+        widgetRecorder?.setLanguage(SettingsStore.shared.appLanguage)
+        metrics.onMemorySample = { [weak self] in self?.widgetRecorder?.record($0, at: $1) }
         metrics.onPowerSample = { [weak self] in self?.alerts.observePower($0, interval: $1) }
         metrics.onMonitorChange = { [weak self] in self?.updateSampling() }
         statusBar.onVisibilityChange = { [weak self] in self?.updateSampling() }
@@ -104,6 +107,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.contains(where: { $0.scheme == "semono" && $0.host == "monitor" }) else { return }
+        DispatchQueue.main.async { WindowRouter.openMonitor?() }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
@@ -119,6 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alerts.stop()
         statusBar.stop()
         metrics.stop()
+        widgetRecorder?.flush(wait: true)
     }
 
     /// Removes preference keys left behind by features that no longer exist
@@ -160,7 +169,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar.lidReminders.setSuspended(suspended)
         PointerMonitor.shared.suspended = suspended
         statusBar.menubarView?.suspended = suspended
-        if suspended { metrics.setSuspended(true) }
+        if suspended {
+            metrics.setSuspended(true)
+            widgetRecorder?.flush()
+        }
         // Resolve current demand while paused so wake produces just one sample.
         updateSampling()
         if !suspended { metrics.setSuspended(false) }
@@ -182,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The one path through which a defaults write reaches the live window,
     /// the status item and the sampling loop.
     private func settingsDidChange() {
+        widgetRecorder?.setLanguage(SettingsStore.shared.appLanguage)
         alerts.configure()
         statusBar.settingsDidChange()
         hud.settingsDidChange()
