@@ -18,6 +18,10 @@ final class SettingsStore: ObservableObject {
         if !availableFonts.contains(where: { $0.name == fontName }) {
             availableFonts.append((fontName, NSFont(name: fontName, size: 11)?.displayName ?? fontName))
         }
+        if AppLanguage(rawValue: appLanguage) == nil {
+            appLanguage = appLanguage.hasPrefix("zh") || appLanguage == "lzh"
+                ? AppLanguage.resolve(appLanguage).rawValue : Defaults.appLanguage
+        }
         if statusBarMetric == "pressure" {
             statusBarMetric = StatusBarMetric.compressed.rawValue
         }
@@ -47,6 +51,11 @@ final class SettingsStore: ObservableObject {
         static let hudCorner = HUDPosition.bottomRight.rawValue
         static let hudMarginHorizontal: Double = 0
         static let hudMarginVertical: Double = 0
+        static let followPointer = false
+        static let hudDisplays = ""
+        static let alertsEnabled = true
+        static let powerAlertWatts = 40
+        static let lidReminderMinutes = 60
         static let showHUD = true
         static let showInFullscreen = false
         static let hideHUDNearPointer = false
@@ -93,6 +102,11 @@ final class SettingsStore: ObservableObject {
     @AppStorage("hudCorner") var hudCorner = Defaults.hudCorner
     @AppStorage("hudMarginHorizontal") var hudMarginHorizontal = Defaults.hudMarginHorizontal
     @AppStorage("hudMarginVertical") var hudMarginVertical = Defaults.hudMarginVertical
+    @AppStorage("followPointer") var followPointer = Defaults.followPointer
+    @AppStorage("hudDisplays") var hudDisplays = Defaults.hudDisplays
+    @AppStorage("alertsEnabled") var alertsEnabled = Defaults.alertsEnabled
+    @AppStorage("powerAlertWatts") var powerAlertWatts = Defaults.powerAlertWatts
+    @AppStorage("lidReminderMinutes") var lidReminderMinutes = Defaults.lidReminderMinutes
     @AppStorage("showHUD") var showHUD = Defaults.showHUD
     @AppStorage("showInFullscreen") var showInFullscreen = Defaults.showInFullscreen
     @AppStorage("hideHUDNearPointer") var hideHUDNearPointer = Defaults.hideHUDNearPointer
@@ -181,6 +195,11 @@ final class SettingsStore: ObservableObject {
         hudCorner = Defaults.hudCorner
         hudMarginHorizontal = Defaults.hudMarginHorizontal
         hudMarginVertical = Defaults.hudMarginVertical
+        followPointer = Defaults.followPointer
+        hudDisplays = Defaults.hudDisplays
+        alertsEnabled = Defaults.alertsEnabled
+        powerAlertWatts = Defaults.powerAlertWatts
+        lidReminderMinutes = Defaults.lidReminderMinutes
         showHUD = Defaults.showHUD
         showInFullscreen = Defaults.showInFullscreen
         hideHUDNearPointer = Defaults.hideHUDNearPointer

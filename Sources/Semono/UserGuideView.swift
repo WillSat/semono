@@ -82,6 +82,7 @@ struct UserGuideView: View {
             row("2.circle.fill", "Check the switch", "Open the menu again. A checkmark means sleep is disabled on battery and external power, even with the lid open.")
             row("3.circle.fill", "Restore sleep", "Choose the same item and authorize the change. When the checkmark disappears, your normal sleep settings apply again.")
         }
+        row("bell", "Lid Reminder", "Also remind me when unplugging or quitting with sleep disabled.")
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 6) {
@@ -149,7 +150,8 @@ struct UserGuideView: View {
             Label(t("Data Monitor & Statistics"), systemImage: "chart.xyaxis.line")
         }
         .controlSize(.large)
-        paragraph("Compare temperature, CPU, GPU, power and memory over the last minute to 24 hours. The table shows the latest reading, minimum, sample average and maximum.")
+        paragraph("Compare eight charts on one timeline from one minute to 24 hours. Hover to inspect a time, then click to pin it while scrolling.")
+        paragraph("Sort the top five processes by CPU or memory. On MacBooks, open Battery for charge, power, runtime and health.")
         paragraph("History uses available readings from this session. Gaps indicate missing samples.")
         Divider()
         Button {
@@ -221,11 +223,11 @@ private extension HUDColumn {
 private extension SettingsSection {
     var guideText: String {
         switch self {
-        case .hud: "Choose a corner, set margins and adjust the refresh interval. Enable Hide When Near to see what is under the HUD."
+        case .hud: "Choose one or more displays or follow the pointer. Set the corner, margins and refresh interval."
         case .appearance: "Change the theme, opacity, font and size. Use blocks for percentages or blend colors as readings change."
         case .columns: "Start with the four default columns. Add Fans or Storage, or hide columns to make the HUD narrower."
         case .menuBar: "Pin one reading or choose Icon Only. Hide the HUD and close the monitors to pause sampling in Icon Only mode."
-        case .general: "Launch Semono at login, change languages, check for updates or restore app defaults."
+        case .general: "Manage startup, alerts, lid reminders, language and updates, or restore defaults."
         }
     }
 }

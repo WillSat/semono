@@ -62,7 +62,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .appearance: "Background, display style and typography."
         case .columns: "Choose which metrics the HUD shows."
         case .menuBar: "What the menu bar icon readout shows."
-        case .general: "Startup, language, updates and reset."
+        case .general: "Startup, alerts, language, updates and reset."
         }
     }
 
@@ -203,6 +203,7 @@ struct SettingsView: View {
                 )
             }
 
+            DisplaySettingsCard(settings: settings, locale: locale)
             positionCard
 
             SettingsCard(title: t("Refresh"), icon: "clock.arrow.circlepath") {
@@ -545,6 +546,29 @@ struct SettingsView: View {
                 )
             }
 
+            SettingsCard(title: t("Alerts"), icon: "bell.badge") {
+                SettingsToggleRow(title: t("System Alerts"),
+                                  description: t("Show banners for thermal or memory pressure and sustained high power."),
+                                  isOn: $settings.alertsEnabled)
+                if settings.alertsEnabled {
+                    SettingsRow(title: t("High Power"), description: t("Above this level for one minute while sampling.")) {
+                        Stepper("\(settings.powerAlertWatts) W", value: $settings.powerAlertWatts,
+                                in: 5...300, step: 5).monospacedDigit()
+                    }
+                }
+                if LidSleep.state != .unavailable {
+                    Divider()
+                    SettingsRow(title: t("Lid Reminder"),
+                                description: t("Also remind me when unplugging or quitting with sleep disabled.")) {
+                        Picker("", selection: $settings.lidReminderMinutes) {
+                            ForEach([0, 15, 30, 60, 120, 240], id: \.self) { n in
+                                Text(n == 0 ? t("No Timer") : "\(n) \(t("min"))").tag(n)
+                            }
+                        }.labelsHidden().frame(width: 130)
+                    }
+                }
+            }
+
             SettingsCard(title: t("Language"), icon: "globe") {
                 SettingsRow(
                     title: t("Language"),
@@ -555,7 +579,7 @@ struct SettingsView: View {
                         set: { settings.appLanguage = $0 }
                     )) {
                         ForEach(AppLanguage.allCases) { language in
-                            Text(language.displayName(in: locale.currentLanguage)).tag(language.rawValue)
+                            Text(language.nativeName).tag(language.rawValue)
                         }
                     }
                     .pickerStyle(.menu)
@@ -805,5 +829,52 @@ private struct SettingsNote: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 2)
+    }
+}
+
+private struct DisplaySettingsCard: View {
+    @ObservedObject var settings: SettingsStore
+    @ObservedObject var locale: LocaleManager
+    @State private var screens = NSScreen.screens
+    private func t(_ key: String) -> String { locale.localized(key) }
+
+    var body: some View {
+        let ids = screens.map(\.semonoID)
+        let selection = DisplaySelection(settings.hudDisplays)
+        let checked = selection.targets(connected: ids, following: false, pointer: nil)
+        SettingsCard(title: t("Displays"), icon: "display.2") {
+            SettingsToggleRow(title: t("Follow Pointer"),
+                              description: t("Move the HUD to the display under the pointer."),
+                              isOn: $settings.followPointer)
+            Divider()
+            ForEach(Array(screens.enumerated()), id: \.element.semonoID) { index, screen in
+                let id = screen.semonoID
+                let size = screen.frame.size
+                Toggle(isOn: Binding(get: { checked.contains(id) }, set: { _ in
+                    settings.hudDisplays = selection.toggling(id, connected: ids)
+                })) {
+                    HStack {
+                        Text("\(index + 1)   \(screen.localizedName)")
+                        Spacer()
+                        Text("\(Int(size.width)) × \(Int(size.height)) \(t("pt"))")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.checkbox)
+                .disabled(settings.followPointer || (checked.count == 1 && checked.contains(id)))
+            }
+            if !settings.followPointer && !selection.saved.isSubset(of: ids) {
+                HStack {
+                    Text(t("Disconnected displays stay selected.")).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(t("Forget Disconnected")) {
+                        settings.hudDisplays = checked.sorted().joined(separator: ",")
+                    }
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            screens = NSScreen.screens
+        }
     }
 }

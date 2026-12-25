@@ -72,7 +72,10 @@ struct SamplingCoordinatorTests {
         #expect(reads.filter(\.collectMemory).count == 1)
         #expect(reads.filter(\.collectGPU).count == 1)
         #expect(reads.filter(\.collectPower).count == 1)
-        #expect(!reads.contains { $0.collectNetwork || $0.collectSwap || $0.collectFans || $0.collectStorage })
+        #expect(reads.filter(\.collectNetwork).count == 1)
+        #expect(reads.filter(\.collectSwap).count == 1)
+        #expect(reads.filter(\.collectFans).count == 1)
+        #expect(reads.filter(\.collectStorage).count == 1)
         #expect(loop.history[.memory].current == 60)
         loop.setMonitorVisible(false)
         #expect(loop.history[.memory].current == nil)
@@ -150,9 +153,13 @@ struct SamplingCoordinatorTests {
             loop.setMonitorVisible(open)
             try await Task.sleep(for: .milliseconds(15))
         }
-        #expect(await log.calls.count == 1)
+        var extras = Sampler.Flags.none
+        extras.collectFans = true
+        extras.collectStorage = true
+        #expect(await log.calls.dropFirst().allSatisfy { $0 == extras })
+        let beforeChange = await log.calls.count
         loop.networkPathChanged()
-        try await waitFor { await log.calls.count >= 2 }
+        try await waitFor { await log.calls.count > beforeChange }
         let networkOnly = Sampler.Flags.forTick(scope: .statusBarOnly, demand: .init(statusBarMetric: .network))
         #expect(await log.calls.last == networkOnly)
         #expect(loop.snapshot.cpuUsage == 0.54)
@@ -162,7 +169,7 @@ struct SamplingCoordinatorTests {
         try await waitFor { loop.snapshot.temperatures[.cpu] == nil }
         loop.setMonitorVisible(true)
         try await waitFor { loop.snapshot.temperatures[.cpu] == 45 }
-        var temperatureOnly = Sampler.Flags.none
+        var temperatureOnly = extras
         temperatureOnly.temperature = .all
         #expect(await log.calls.last == temperatureOnly)
         #expect(loop.snapshot.networkType == "WiFi")

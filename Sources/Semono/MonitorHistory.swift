@@ -3,6 +3,7 @@ import Foundation
 
 enum MonitorMetric: Int, CaseIterable, Identifiable {
     case cpu, gpu, power, memory, cpuTemp, gpuTemp, battery
+    case upload, download, read, write, fan1, fan2, compressed, swap
     var id: Self { self }
 }
 
@@ -66,6 +67,25 @@ final class MonitorSeries {
     private var deadline = 0.0
     private(set) var current: Double?
 
+    /// A short plot can have several seconds between samples. Snap only
+    /// within a segment, never across sleep or a missing reading.
+    static func value(at time: TimeInterval, in samples: [MonitorBucket], duration: TimeInterval) -> Double? {
+        var low = 0, high = samples.count
+        while low < high {
+            let mid = (low + high) / 2
+            if samples[mid].end < time { low = mid + 1 } else { high = mid }
+        }
+        if low < samples.count, samples[low].start <= time { return samples[low].mean }
+        if duration > 900 {
+            for i in [low, low - 1] where samples.indices.contains(i) {
+                if Int(samples[i].end / 60) == Int(time / 60) { return samples[i].mean }
+            }
+            return nil
+        }
+        guard low > 0, low < samples.count, samples[low-1].segment == samples[low].segment else { return nil }
+        return time - samples[low-1].end < samples[low].start - time ? samples[low-1].mean : samples[low].mean
+    }
+
     func interrupt() {
         current = nil
         deadline = 0
@@ -106,7 +126,11 @@ final class MonitorHistory: ObservableObject {
         if !flags.collectCPU { self[.cpu].interrupt() }
         if !flags.collectGPU { self[.gpu].interrupt() }
         if !flags.collectPower { self[.power].interrupt() }
-        if !flags.collectMemory { self[.memory].interrupt() }
+        if !flags.collectMemory { self[.memory].interrupt(); self[.compressed].interrupt() }
+        if !flags.collectSwap { self[.swap].interrupt() }
+        if !flags.collectNetwork { self[.upload].interrupt(); self[.download].interrupt() }
+        if !flags.collectStorage { self[.read].interrupt(); self[.write].interrupt() }
+        if !flags.collectFans { self[.fan1].interrupt(); self[.fan2].interrupt() }
         if flags.temperature != .all {
             if flags.temperature != .cpu { self[.cpuTemp].interrupt() }
             if flags.temperature != .gpu { self[.gpuTemp].interrupt() }
@@ -126,7 +150,23 @@ final class MonitorHistory: ObservableObject {
         end = time
         if flags.collectCPU { self[.cpu].record(sample.cpuUsage.map { $0 * 100 }, time: time, interval: interval) }
         if flags.collectGPU { self[.gpu].record(sample.gpuUsage.map { $0 * 100 }, time: time, interval: interval) }
-        if flags.collectMemory { self[.memory].record(sample.memoryUsage.map { $0 * 100 }, time: time, interval: interval) }
+        if flags.collectMemory {
+            self[.memory].record(sample.memoryUsage.map { $0 * 100 }, time: time, interval: interval)
+            self[.compressed].record(sample.compressedBytes.map { Double($0) }, time: time, interval: interval)
+        }
+        if flags.collectSwap { self[.swap].record(sample.swapBytes.map { Double($0) }, time: time, interval: interval) }
+        if flags.collectNetwork {
+            self[.upload].record(sample.uploadSpeed, time: time, interval: interval)
+            self[.download].record(sample.downloadSpeed, time: time, interval: interval)
+        }
+        if flags.collectStorage {
+            self[.read].record(sample.diskReadSpeed, time: time, interval: interval)
+            self[.write].record(sample.diskWriteSpeed, time: time, interval: interval)
+        }
+        if flags.collectFans {
+            self[.fan1].record(sample.fans.firstRPM.map { Double($0) }, time: time, interval: max(2, interval))
+            self[.fan2].record(sample.fans.secondRPM.map { Double($0) }, time: time, interval: max(2, interval))
+        }
         if flags.collectPower { self[.power].record(sample.powerUsage, time: time, interval: max(1, interval)) }
         if let demand = flags.temperature {
             sensors = sample.temperatures

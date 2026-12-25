@@ -17,6 +17,7 @@ final class SamplingCoordinator: ObservableObject {
     let history = MonitorHistory()
     private var surfaceFlags = Sampler.Flags.none
     private(set) var monitorVisible = false
+    var onPowerSample: ((Double?, TimeInterval) -> Void)?
     var onMonitorChange: (() -> Void)?
     private var interval = TimeInterval(SettingsStore.Defaults.refreshInterval)
     private var loop: Task<Void, Never>?
@@ -79,8 +80,13 @@ final class SamplingCoordinator: ObservableObject {
             next.collectGPU = true
             next.collectMemory = true
             next.collectPower = true
+            next.collectNetwork = true
+            next.collectStorage = true
+            next.collectSwap = true
+            next.collectFans = true
         }
         guard force || next != flags || interval != self.interval else { return }
+        if flags.collectPower && !next.collectPower { onPowerSample?(nil, 1) }
         let hadHelper = flags.needsHelper
         schedule.reconfigure(from: flags, to: next, intervalChanged: interval != self.interval)
         flags = next
@@ -118,6 +124,7 @@ final class SamplingCoordinator: ObservableObject {
     }
 
     private func pause() {
+        onPowerSample?(nil, 1)
         history.interrupt()
         loop?.cancel()
         loop = nil
@@ -164,10 +171,18 @@ final class SamplingCoordinator: ObservableObject {
                 // A 100 ms HUD must not poll hidden columns ten times a second.
                 if monitorVisible {
                     let tick = due.temperature != nil
+                    if !surfaceFlags.collectNetwork { due.collectNetwork = tick || !timing.sampled.collectNetwork }
+                    if !surfaceFlags.collectStorage { due.collectStorage = tick || !timing.sampled.collectStorage }
+                    if !surfaceFlags.collectSwap { due.collectSwap = tick || !timing.sampled.collectSwap }
+                    if !surfaceFlags.collectFans {
+                        due.collectFans = (tick || !timing.sampled.collectFans) && timing.canReadFans(at: now)
+                    }
                     if !surfaceFlags.collectCPU { due.collectCPU = tick || !timing.sampled.collectCPU }
                     if !surfaceFlags.collectGPU { due.collectGPU = tick || !timing.sampled.collectGPU }
                     if !surfaceFlags.collectMemory { due.collectMemory = tick || !timing.sampled.collectMemory }
-                    if !surfaceFlags.collectPower { due.collectPower = tick || !timing.sampled.collectPower }
+                    if !surfaceFlags.collectPower {
+                        due.collectPower = (tick || !timing.sampled.collectPower) && timing.canReadPower(at: now)
+                    }
                 }
                 if !due.isEmpty {
                     let sample = await read(&working, due)
@@ -178,7 +193,10 @@ final class SamplingCoordinator: ObservableObject {
                     } else {
                         frame.merge(sample, for: due)
                     }
-                    if due.collectPower { timing.lastPower = completed }
+                    if due.collectPower {
+                        timing.lastPower = completed
+                        self?.onPowerSample?(sample.powerUsage, surfaceFlags.collectPower ? max(1, regularInterval) : temperatureInterval)
+                    }
                     if due.collectFans { timing.lastFans = completed }
                     if due.temperature != nil {
                         timing.lastTemperature = completed
@@ -292,11 +310,19 @@ struct SamplingSchedule {
         if old.temperature != next.temperature { lastTemperature = nil }
     }
 
+    func canReadPower(at now: Instant) -> Bool {
+        lastPower.map { now >= $0 + .seconds(Self.powerInterval) } ?? true
+    }
+
+    func canReadFans(at now: Instant) -> Bool {
+        lastFans.map { now >= $0 + .seconds(Self.fanInterval) } ?? true
+    }
+
     func due(_ flags: Sampler.Flags, at now: Instant, regularDue: Bool,
              temperatureInterval: TimeInterval) -> Sampler.Flags {
         var result = regularDue ? flags : flags.subtracting(sampled)
-        if let lastPower, now < lastPower + .seconds(Self.powerInterval) { result.collectPower = false }
-        if let lastFans, now < lastFans + .seconds(Self.fanInterval) { result.collectFans = false }
+        if !canReadPower(at: now) { result.collectPower = false }
+        if !canReadFans(at: now) { result.collectFans = false }
         if let lastTemperature, now < lastTemperature + .seconds(temperatureInterval) {
             result.temperature = nil
         } else {

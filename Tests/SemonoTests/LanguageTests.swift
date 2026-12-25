@@ -13,24 +13,15 @@ struct LanguageTests {
         #expect(AppLanguage.resolve("es") == .spanish)
         #expect(AppLanguage.resolve("ja") == .japanese)
         #expect(AppLanguage.resolve("ko") == .korean)
-        #expect(AppLanguage.resolve("emoji") == .emoji)
         #expect(AppLanguage.resolve("lzh") == .traditionalChinese)
         #expect(AppLanguage.resolve("fr") == .english)
     }
 
     @Test func pickerOrderAndNames() {
-        #expect(AppLanguage.allCases.count == 7)
+        #expect(AppLanguage.allCases.count == 6)
         #expect(AppLanguage.allCases.map(\.nativeName) == [
-            "Emoji 🎉", "简体中文", "繁體中文", "English", "日本語", "한국어", "Español",
+            "简体中文", "繁體中文", "English", "日本語", "한국어", "Español",
         ])
-    }
-
-    @Test func emojiModePickerNamesContainNoEnglish() {
-        let names = AppLanguage.allCases.map { $0.displayName(in: .emoji) }
-        #expect(names == ["🎉", "🇨🇳", "🏮", "🇬🇧", "🇯🇵", "🇰🇷", "🇪🇸"])
-        for name in names {
-            #expect(name.range(of: "[A-Za-z]", options: .regularExpression) == nil)
-        }
     }
 
     @Test func systemLanguageAlwaysResolvesToASupportedCode() {
@@ -52,10 +43,9 @@ struct LanguageTests {
         #expect(AppLanguage.forSystemIdentifier("lzh") == .english)
     }
 
-    @Test func chineseTechnicalLabelsCoverChineseAndEmoji() {
+    @Test func chineseTechnicalLabelsCoverChinese() {
         #expect(AppLanguage.simplifiedChinese.usesChineseTechnicalLabels)
         #expect(AppLanguage.traditionalChinese.usesChineseTechnicalLabels)
-        #expect(AppLanguage.emoji.usesChineseTechnicalLabels)
         #expect(!AppLanguage.english.usesChineseTechnicalLabels)
         #expect(!AppLanguage.spanish.usesChineseTechnicalLabels)
         #expect(!AppLanguage.japanese.usesChineseTechnicalLabels)

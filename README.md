@@ -14,6 +14,7 @@ in dBm, followed by upload (↑) and download (↓) speeds.
 ## Customize the HUD
 
 - **Settings → HUD** controls corner placement, horizontal and vertical margins, full-screen visibility and refresh timing.
+- **Settings → HUD → Displays** lists connected displays by name and size. Choose one or more, or turn on **Follow Pointer** to move a single HUD between displays. The primary display is the default. A disconnected display keeps its selection. If all selected displays disconnect, the HUD waits for one to return. Every HUD shares the same sampler.
 - **Settings → Columns** lets you hide individual columns or add Fans and Storage. Storage shows disk reads (DR), writes (DW) and thermal pressure (THM).
 - **Settings → Appearance** controls the theme, opacity, font and scale. Choose Departure Mono, one of four SF Mono weights or another installed fixed-pitch font.
 
@@ -45,10 +46,23 @@ readings without changing your own HUD.
 
 ### Data Monitor & Statistics
 
-Compare CPU and GPU utilization, power draw, memory usage and CPU, GPU and
-battery temperatures in a separate window. Select 1, 5 or 15 minutes or
-1, 6, 12 or 24 hours. Each chart lists the current reading, minimum,
-sample mean and maximum. Expand **Sensor Details** to see individual sensors.
+**Trends** shows CPU and GPU utilization, temperatures, system power,
+memory usage, compressed memory and swap, network traffic, disk activity
+and fan speeds. The eight charts share a range of 1, 5 or 15 minutes or
+1, 6, 12 or 24 hours. Hover to compare readings at one time. Click to
+pin that time while scrolling, then click again or choose **Live** to
+release it. The minimum, sample mean and maximum cover the full range.
+Expand **Sensor Details** to see individual temperature sensors.
+
+**Processes** ranks the top five readable processes by CPU usage or
+physical memory footprint. One busy core counts as 100%. The first CPU
+reading needs two samples. Open Activity Monitor for the full list.
+
+**Battery** shows charge, power, temperature, cycles and estimated time
+to full or empty. Positive watts mean charging. Estimated health compares
+nominal full charge capacity with design capacity and can differ from
+System Settings. Unavailable values appear as dashes. Process and battery
+detail reads run only while their respective pages are visible.
 
 Semono keeps a rolling history in memory for up to 24 hours per session.
 Short charts use one-second buckets. Longer charts use minute averages
@@ -60,6 +74,14 @@ minimized or fully covered, only readings already requested by the HUD or
 menu bar enter history. Display sleep pauses sampling. Gaps are expected,
 and quitting clears history.
 
+### Alerts
+
+**Settings → General → System Alerts** is on by default. Local banners
+report serious or critical thermal pressure, memory pressure warnings
+and sustained high system power. Power must exceed the configured level
+(default 40 W) for one minute of available readings. Alerts never start
+extra power sampling. Each kind of banner has a ten-minute cooldown.
+
 ### Keep Awake with Lid Closed
 
 On a MacBook, click the menu bar item and select **Keep Awake with Lid Closed**
@@ -70,7 +92,14 @@ The checkmark reflects the current macOS setting.
 Changing this switch requires administrator authorization. It disables system
 sleep on both battery and AC power, even with the lid open, and **stays on
 after Semono quits**. Keep the Mac ventilated. Select the item again before
-putting the Mac in a bag. To restore normal sleep without Semono, run
+putting the Mac in a bag.
+
+**Settings → General → Lid Reminder** defaults to every hour. Set a
+different interval or choose **No Timer**. Unplugging power still triggers
+a reminder. A reminder received during display sleep appears on wake.
+When quitting, choose whether to restore sleep, keep the setting or cancel.
+Restoring sleep always requires authorization. To restore normal sleep
+without Semono, run
 `sudo pmset -a disablesleep 0` in Terminal.
 
 ## Reading the metrics
@@ -119,7 +148,7 @@ active surface, it samples every 3 seconds.
 
 ## Languages
 
-Emoji 🎉 · 简体中文 · 繁體中文 · English · 日本語 · 한국어 · Español
+简体中文 · 繁體中文 · English · 日本語 · 한국어 · Español
 
 The default matches the system language and falls back to English when unsupported.
 

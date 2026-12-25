@@ -29,7 +29,11 @@ only real hardware and Spaces can exercise.
 
 ## Displays / Spaces
 
-- Multiple displays with different scale factors.
+- Select two displays at different scales, then disconnect and reconnect
+  each one. Only selected displays should show a HUD. Switch to Follow
+  Pointer and cross the boundary while dragging. Switch back and check that
+  the previous choices return. Confirm Hide When Near affects only the
+  nearby overlay and sampling continues for any other visible overlay.
 - Full-screen app with “Show in fullscreen” on and off.
 - Stage Manager / Mission Control Space changes.
 
@@ -147,15 +151,12 @@ only real hardware and Spaces can exercise.
   must narrow both labels and values.
 - Refresh the visible category and switch away/back: the cached report must
   update without flashing an empty state.
-- Repeat with each UI language: 🎉, 简体中文, 繁體中文, English, 日本語, 한국어
+- Repeat with each UI language: 简体中文, 繁體中文, English, 日本語, 한국어
   and Español. Category names, menus and settings must follow the selected
   language while device names and paths stay verbatim. system_profiler
   technical field labels fall back to English for Spanish/Japanese/Korean.
-- The language picker order must be Emoji, Simplified Chinese, Traditional
+- The language picker order must be Simplified Chinese, Traditional
   Chinese, English, Japanese, Korean, Spanish.
-- In Emoji mode, all localized interface strings contain emoji only (no Latin
-  letters or digits); the language menu uses flags. Margins show an emoji unit
-  and refresh intervals show an emoji unit.
 - With system language zh-Hant / zh-TW / zh-HK, Traditional Chinese is the
   default; zh-Hans / zh-CN / zh defaults to Simplified Chinese. An unsupported
   primary system language defaults to English. A legacy stored "zh" resolves
@@ -189,6 +190,19 @@ only real hardware and Spaces can exercise.
 - Compare 1/5/15 minute and 1/6/12/24 hour ranges. Check that a short spike
   survives minute aggregation, counters do not count cached values twice
   and a new session starts with empty history.
+
+- Hover over a chart, click to pin and scroll through all eight charts.
+  Check the selected column, missing data, fanless Macs and minute averages.
+  Change time ranges and confirm the pin clears.
+- Compare CPU and memory rankings to Activity Monitor. Switch tabs, cover
+  the window and sleep the display. Verify that process scans stop.
+- Check the battery page while charging, discharging, fully charged and
+  on a desktop. Check power signs, missing time estimates and cycles.
+- Check the default-on alert switch, power threshold, cooldown and reset.
+  Disable alerts and verify that no performance banners appear.
+- With sleep disabled, test the timer, disconnect AC, wake the display,
+  then test all three quit choices. Cancel authorization when restoring
+  and confirm the app stays open. Restore normal sleep after testing.
 
 ## Preferences and updates
 

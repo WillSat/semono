@@ -1,310 +1,203 @@
 import AppKit
 import Combine
 
+struct DisplaySelection {
+    let saved: Set<String>
+
+    init(_ raw: String) {
+        saved = Set(raw.split(separator: ",").map(String.init))
+    }
+
+    func targets(connected: [String], following: Bool, pointer: String?) -> Set<String> {
+        if following, let pointer, connected.contains(pointer) { return [pointer] }
+        if !following && !saved.isEmpty { return saved.intersection(connected) }
+        return Set(connected.prefix(1))
+    }
+
+    func toggling(_ id: String, connected: [String]) -> String {
+        var ids = saved.isEmpty ? Set(connected.prefix(1)) : saved
+        if ids.contains(id) {
+            if ids.intersection(connected).count > 1 { ids.remove(id) }
+        } else {
+            ids.insert(id)
+        }
+        return ids.sorted().joined(separator: ",")
+    }
+}
+
+enum HUDProximity {
+    static func shouldHide(pointer: CGPoint, screen: CGRect, hud: CGRect, wasHidden: Bool) -> Bool {
+        // A pointer on a neighboring display can be only one point away.
+        guard screen.contains(pointer) else { return false }
+        let dx = max(0, max(hud.minX - pointer.x, pointer.x - hud.maxX))
+        let dy = max(0, max(hud.minY - pointer.y, pointer.y - hud.maxY))
+        return hypot(dx, dy) <= (wasHidden ? 48 : 24)
+    }
+}
+
+extension NSScreen {
+    var semonoID: String {
+        let id = (deviceDescription[.init("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+        if let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() {
+            return CFUUIDCreateString(nil, uuid) as String
+        }
+        return "display-\(id)"
+    }
+}
+
 @MainActor
-final class HUDWindowController: NSObject {
+final class HUDWindowController {
     private let metrics: SamplingCoordinator
     private(set) var isDisplayed = false
     var onVisibilityChange: (() -> Void)?
+    private var overlays: [String: HUDOverlay] = [:]
+    private var observations = Set<AnyCancellable>()
+    private var membershipSettle: Task<Void, Never>?
+    private var frames: [(id: String, frame: NSRect)] = []
+    private var following = false
+    private var hideNear = false
 
-    init(metrics: SamplingCoordinator) {
-        self.metrics = metrics
-    }
-
-    private var window: NSWindow?
-    private var hudView: HUDView?
-    private var observation: AnyCancellable?
-    private var isHUDPointerHidden = false
-    private var lastShowHUD: Bool?
-    private var lastHUDCorner: String?
-    private var lastHUDHorizontalMargin: Double?
-    private var lastHUDVerticalMargin: Double?
-
-    /// Hide the HUD before the pointer reaches it, and keep it hidden until the
-    /// pointer has clearly moved away to avoid flicker at the boundary.
-    private static let hudHideDistance: CGFloat = 24
-    private static let hudRestoreDistance: CGFloat = 48
+    init(metrics: SamplingCoordinator) { self.metrics = metrics }
 
     func start() {
-        showHUD()
-        observation = metrics.$snapshot.sink { [weak self] sample in
+        metrics.$snapshot.sink { [weak self] sample in
             guard let self, isDisplayed else { return }
-            hudView?.update(sample)
-        }
-        startSpaceObservation()
+            for overlay in overlays.values where overlay.visible { overlay.view.update(sample) }
+        }.store(in: &observations)
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .merge(with: workspace.publisher(for: NSWorkspace.didActivateApplicationNotification),
+                   NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.settingsDidChange() }
+            .store(in: &observations)
         settingsDidChange()
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(screenParamsChanged),
-            name: NSApplication.didChangeScreenParametersNotification,
-            object: nil
-        )
     }
 
     func stop() {
         onVisibilityChange = nil
         PointerMonitor.shared.hud = nil
-        NotificationCenter.default.removeObserver(self)
-        stopSpaceObservation()
-        observation = nil
-    }
-
-    @objc private func screenParamsChanged() {
-        reposition()
-        // Displays appearing or disappearing can move the HUD between Spaces.
-        refreshOverlay()
-    }
-
-    // MARK: - Full-screen Spaces
-
-    /// The overlay's Space policy. macOS puts every full-screen app in a Space
-    /// of its own, and the "show in fullscreen" setting decides whether the HUD
-    /// is allowed there — see `OverlaySpacePolicy`, where the membership, and
-    /// with it the visibility on any given desktop, is left to the window
-    /// server. All this class does is install the membership and then observe
-    /// its consequence: whether the HUD is on the Space the user is looking at.
-    private var spaceObservers: [NSObjectProtocol] = []
-    /// The setting last installed on the window, so unrelated defaults writes
-    /// such as slider changes cannot re-order the overlay.
-    private var appliedShowInFullscreen: Bool?
-    /// Re-reads the state once a membership swap has settled.
-    private var membershipSettle: Task<Void, Never>?
-
-    /// Watches the user moving between Spaces — that is what decides whether
-    /// the HUD is on screen, and with it whether sampling runs at all.
-    private func startSpaceObservation() {
-        let workspace = NSWorkspace.shared.notificationCenter
-        spaceObservers = [
-            workspace.addObserver(
-                forName: NSWorkspace.activeSpaceDidChangeNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor in self?.refreshOverlay() }
-            },
-            workspace.addObserver(
-                forName: NSWorkspace.didActivateApplicationNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor in self?.refreshOverlay() }
-            },
-        ]
-        refreshOverlay()
-    }
-
-    /// Applies a pending setting change and re-reads the resulting state.
-    ///
-    /// Writes made by this process are announced (`UserDefaults` posts its
-    /// change notification), which is how the Settings toggle takes effect at
-    /// once. Writes made by *another* process — a `defaults write`, say, or a
-    /// preferences sync — are not announced to this one, so the Space
-    /// notifications re-read the setting as well; the membership is only
-    /// touched when the value actually differs, so this costs a comparison.
-    private func refreshOverlay() {
-        syncOverlayMembership()
-        applyHUDFrameIfChanged()
-        syncHUDPointerMonitoring()
-        updateOverlayState()
-    }
-
-    private func stopSpaceObservation() {
-        let workspace = NSWorkspace.shared.notificationCenter
-        for observer in spaceObservers { workspace.removeObserver(observer) }
-        spaceObservers.removeAll()
+        observations.removeAll()
         membershipSettle?.cancel()
-        membershipSettle = nil
+        for overlay in overlays.values { overlay.window.orderOut(nil) }
+        overlays.removeAll()
+        isDisplayed = false
     }
 
     func settingsDidChange() {
-        let style = HUDStyle.current()
-        hudView?.configure(style)
-        if window?.frame.size != style.size { reposition() }
-        let show = SettingsStore.shared.showHUD
-        let showChanged = show != lastShowHUD
-        lastShowHUD = show
-        syncOverlayMembership()
-        applyHUDFrameIfChanged()
-        if showChanged, show { reposition() }
-        syncHUDPointerMonitoring()
-        updateOverlayState()
-    }
-
-    /// Repositions the HUD when a corner or margin setting changes (including
-    /// a reset or a write from another process), without reacting to unrelated
-    /// defaults writes such as a font or opacity slider.
-    private func applyHUDFrameIfChanged() {
         let store = SettingsStore.shared
-        let changed = store.hudCorner != lastHUDCorner
-            || store.hudMarginHorizontal != lastHUDHorizontalMargin
-            || store.hudMarginVertical != lastHUDVerticalMargin
-        guard changed else { return }
-        lastHUDCorner = store.hudCorner
-        lastHUDHorizontalMargin = store.hudMarginHorizontal
-        lastHUDVerticalMargin = store.hudMarginVertical
-        reposition()
-    }
-
-    /// Installs the setting on the live window. A collection-behaviour change
-    /// only takes effect for the Space the user is on when the window is
-    /// re-ordered along with it, so the swap is: order out, change membership,
-    /// order back in where the window now belongs.
-    ///
-    /// Ordering it front *regardless* of where it belongs is what strands a
-    /// window outside every desktop Space, so the HUD is only brought back when
-    /// it belongs on the active Space — after a swap to "off" while the user is
-    /// inside a full-screen Space that means staying out, which is the intended
-    /// result anyway.
-    private func syncOverlayMembership() {
-        guard let w = window else { return }
-        let show = SettingsStore.shared.showInFullscreen
-        guard show != appliedShowInFullscreen else { return }
-        appliedShowInFullscreen = show
-
-        w.orderOut(nil)
-        w.collectionBehavior = OverlaySpacePolicy.collectionBehavior(showInFullscreen: show)
-        if SettingsStore.shared.showHUD, !isHUDPointerHidden, show || w.isOnActiveSpace {
-            w.orderFrontRegardless()
+        let screens = NSScreen.screens
+        frames = screens.map { ($0.semonoID, $0.frame) }
+        let point = NSEvent.mouseLocation
+        following = store.followPointer && screens.count > 1
+        hideNear = store.hideHUDNearPointer
+        let selected = DisplaySelection(store.hudDisplays).targets(
+            connected: frames.map(\.id), following: store.followPointer, pointer: screenID(at: point))
+        let targets: Set<String> = store.showHUD ? selected : []
+        for id in overlays.keys where !targets.contains(id) {
+            overlays.removeValue(forKey: id)?.window.orderOut(nil)
         }
-
-        // `isOnActiveSpace` can still describe the previous membership for a
-        // moment, so the state is read once more after the swap settles.
-        membershipSettle?.cancel()
-        membershipSettle = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            self?.refreshOverlay()
-        }
-        updateOverlayState()
-    }
-
-    private func updateOverlayState() {
-        guard let w = window else { return }
-
-        let showHUD = SettingsStore.shared.showHUD && !isHUDPointerHidden
-        if showHUD {
-            // A swap that leaves the HUD ordered out although it belongs on the
-            // active Space would keep it hidden until the next Space change;
-            // order it back in. (With the overlay off inside a full-screen Space
-            // the window does not belong there, so this stays quiet.)
-            if !w.isVisible, w.isOnActiveSpace {
-                w.orderFrontRegardless()
+        let style = HUDStyle.current()
+        var changed = false
+        for (screen, entry) in zip(screens, frames) where targets.contains(entry.id) {
+            let position = HUDPosition(rawValue: store.hudCorner) ?? .bottomRight
+            let frame = position.frame(for: style.size, screenFrame: screen.frame,
+                                       topEdge: screen.visibleFrame.maxY,
+                                       horizontalMargin: store.hudMarginHorizontal,
+                                       verticalMargin: store.hudMarginVertical)
+            let overlay = overlays[entry.id] ?? HUDOverlay(frame: frame, style: style)
+            overlays[entry.id] = overlay
+            overlay.screenFrame = entry.frame
+            overlay.view.configure(style)
+            if overlay.window.frame != frame {
+                overlay.window.setFrame(frame, display: true, animate: false)
             }
-        } else if w.isVisible {
-            w.orderOut(nil)
+            let behavior = OverlaySpacePolicy.collectionBehavior(showInFullscreen: store.showInFullscreen)
+            if overlay.window.collectionBehavior != behavior {
+                overlay.window.orderOut(nil)
+                overlay.window.collectionBehavior = behavior
+                changed = true
+            }
+            overlay.update(point: point, hideNear: hideNear, sample: metrics.snapshot)
         }
+        if changed {
+            membershipSettle?.cancel()
+            membershipSettle = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                self?.settingsDidChange()
+            }
+        }
+        if store.showHUD && (following || (hideNear && !overlays.isEmpty)) {
+            if PointerMonitor.shared.hud == nil {
+                PointerMonitor.shared.hud = { [weak self] in self?.pointerMoved($0) }
+            }
+        } else {
+            PointerMonitor.shared.hud = nil
+        }
+        updateVisibility()
+    }
 
-        let hudVisible = showHUD && OverlaySpacePolicy.isDisplayed(w)
-        guard isDisplayed != hudVisible else { return }
-        isDisplayed = hudVisible
-        if hudVisible { hudView?.update(metrics.snapshot) }
+    private func screenID(at point: NSPoint) -> String? {
+        frames.first { NSMouseInRect(point, $0.frame, false) }?.id
+    }
+
+    private func pointerMoved(_ point: NSPoint) {
+        if following, let id = screenID(at: point), overlays[id] == nil {
+            settingsDidChange()
+        } else if hideNear {
+            for overlay in overlays.values {
+                overlay.update(point: point, hideNear: true, sample: metrics.snapshot)
+            }
+            updateVisibility()
+        }
+    }
+
+    private func updateVisibility() {
+        let any = overlays.values.contains(where: \.visible)
+        guard any != isDisplayed else { return }
+        isDisplayed = any
         onVisibilityChange?()
     }
+}
 
-    private func syncHUDPointerMonitoring() {
-        let enabled = SettingsStore.shared.showHUD && SettingsStore.shared.hideHUDNearPointer
-        // While ordered out by proximity, keep watching for the pointer to
-        // leave even if AppKit no longer reports the window on this Space.
-        guard enabled, isHUDPointerHidden || window?.isOnActiveSpace == true else {
-            PointerMonitor.shared.hud = nil
-            isHUDPointerHidden = false
-            return
+@MainActor
+private final class HUDOverlay {
+    let window: NSWindow
+    let view: HUDView
+    var screenFrame = CGRect.zero
+    private(set) var visible = false
+    private var hidden = false
+    private var firstOrder = true
+
+    init(frame: NSRect, style: HUDStyle) {
+        window = NSWindow(contentRect: frame, styleMask: [.borderless, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.animationBehavior = .none
+        window.ignoresMouseEvents = true
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+        window.isReleasedWhenClosed = false
+        view = HUDView(style: style)
+        window.contentView = view
+    }
+
+    func update(point: NSPoint, hideNear: Bool, sample: Sampler.Sample) {
+        let wasHidden = hidden
+        hidden = hideNear && HUDProximity.shouldHide(pointer: point, screen: screenFrame,
+                                                      hud: window.frame, wasHidden: wasHidden)
+        if hidden {
+            if window.isVisible { window.orderOut(nil) }
+        } else if !window.isVisible && (firstOrder || wasHidden || window.isOnActiveSpace || window.collectionBehavior.contains(.fullScreenAuxiliary)) {
+            // An unordered window may have no Space yet. Let the installed
+            // collection behavior decide its membership on the first order.
+            firstOrder = false
+            window.orderFrontRegardless()
         }
-        if PointerMonitor.shared.hud == nil {
-            PointerMonitor.shared.hud = { [weak self] point in self?.updateHUDPointerState(at: point) }
-        }
-        updateHUDPointerState(at: NSEvent.mouseLocation)
+        let now = !hidden && OverlaySpacePolicy.isDisplayed(window)
+        if now && !visible { view.update(sample) }
+        visible = now
     }
-
-    private func updateHUDPointerState(at point: NSPoint) {
-        guard let window else { return }
-        let frame = window.frame
-        let dx = max(0, max(frame.minX - point.x, point.x - frame.maxX))
-        let dy = max(0, max(frame.minY - point.y, point.y - frame.maxY))
-        let distance = sqrt(dx * dx + dy * dy)
-        let threshold = isHUDPointerHidden
-            ? Self.hudRestoreDistance
-            : Self.hudHideDistance
-        let shouldHide = distance <= threshold
-        guard shouldHide != isHUDPointerHidden else { return }
-
-        isHUDPointerHidden = shouldHide
-        updateOverlayState()
-    }
-
-    // MARK: - HUD Window
-
-    /// The screen the user is most likely looking at: the one hosting the
-    /// key window, else the one under the pointer, else the first screen.
-    private var preferredScreen: NSScreen? {
-        if let keyScreen = NSApp.keyWindow?.screen { return keyScreen }
-        let mouse = NSEvent.mouseLocation
-        if let mouseScreen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) {
-            return mouseScreen
-        }
-        return NSScreen.screens.first
-    }
-
-    private func showHUD() {
-        guard let screen = preferredScreen else { return }
-        let style = HUDStyle.current()
-        let frame = hudFrame(for: screen, size: style.size)
-
-        let w = NSWindow(
-            contentRect: frame,
-            styleMask: [.borderless, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        w.isOpaque = false
-        w.backgroundColor = .clear
-        w.hasShadow = false
-        w.animationBehavior = .none
-        // The HUD is a passive readout: every click passes through it.
-        w.ignoresMouseEvents = true
-        w.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
-        // The membership is set at creation from the current setting, which is
-        // what makes a launch while the user sits in a full-screen Space
-        // correct from the first frame — with the overlay off the HUD never
-        // appears there at all, rather than appearing and being ordered away.
-        w.collectionBehavior = OverlaySpacePolicy.collectionBehavior(
-            showInFullscreen: SettingsStore.shared.showInFullscreen
-        )
-        appliedShowInFullscreen = SettingsStore.shared.showInFullscreen
-        w.isReleasedWhenClosed = false
-
-        let view = HUDView(style: style)
-        hudView = view
-        w.contentView = view
-
-        // orderFrontRegardless rather than makeKeyAndOrderFront: a borderless
-        // window never becomes key, and showing the HUD over a full-screen app
-        // must not pull focus away from it. A launch with the HUD switched off
-        // creates the window without showing it.
-        if SettingsStore.shared.showHUD {
-            w.orderFrontRegardless()
-        }
-        window = w
-        updateOverlayState()
-    }
-
-    private func reposition() {
-        guard let w = window, let screen = w.screen ?? preferredScreen else { return }
-        let target = hudFrame(for: screen, size: HUDStyle.current().size)
-        guard w.frame != target else { return }
-        w.setFrame(target, display: true, animate: false)
-    }
-
-    private func hudFrame(for screen: NSScreen, size: CGSize) -> NSRect {
-        let store = SettingsStore.shared
-        let position = HUDPosition(rawValue: store.hudCorner) ?? .bottomLeft
-        return position.frame(
-            for: size,
-            screenFrame: screen.frame,
-            topEdge: screen.visibleFrame.maxY,
-            horizontalMargin: CGFloat(store.hudMarginHorizontal),
-            verticalMargin: CGFloat(store.hudMarginVertical)
-        )
-    }
-
 }

@@ -5,6 +5,7 @@ import os
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let alerts = SystemAlerts()
     let metrics = SamplingCoordinator()
     private lazy var hud = HUDWindowController(metrics: metrics)
     private lazy var statusBar = StatusBarController(metrics: metrics)
@@ -30,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         pruneLegacyDefaults()
         registerFont()
+        alerts.configure()
+        metrics.onPowerSample = { [weak self] in self?.alerts.observePower($0, interval: $1) }
         metrics.onMonitorChange = { [weak self] in self?.updateSampling() }
         statusBar.onVisibilityChange = { [weak self] in self?.updateSampling() }
         statusBar.onOpenSettings = { SettingsStore.shared.syncLoginItemState() }
@@ -105,10 +108,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        statusBar.confirmTermination()
+    }
+
     func applicationWillTerminate(_ aNotification: Notification) {
         cancellables.removeAll()
         stopWakeObservation()
         hud.stop()
+        alerts.stop()
         statusBar.stop()
         metrics.stop()
     }
@@ -149,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let suspended = screensAsleep || systemAsleep
         guard suspended != metrics.suspended else { return }
+        statusBar.lidReminders.setSuspended(suspended)
         PointerMonitor.shared.suspended = suspended
         statusBar.menubarView?.suspended = suspended
         if suspended { metrics.setSuspended(true) }
@@ -173,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The one path through which a defaults write reaches the live window,
     /// the status item and the sampling loop.
     private func settingsDidChange() {
+        alerts.configure()
         statusBar.settingsDidChange()
         hud.settingsDidChange()
         updateSampling()

@@ -17,6 +17,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var cancellables = Set<AnyCancellable>()
     private let monitorItem = NSMenuItem()
     private let lidItem = NSMenuItem()
+    let lidReminders = LidReminders()
     private var changingLidSleep = false
     private var lidDisplayObserver: LidDisplayObserver?
     /// Checkable "Show HUD" item, kept in sync with the persisted setting.
@@ -58,6 +59,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     func stop() {
+        lidReminders.stop()
         lidDisplayObserver = nil
         visibilitySettle?.cancel()
         statusBarVisibilityTimer?.invalidate()
@@ -68,6 +70,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     func settingsDidChange() {
         updateMenuHelp()
+        if lidDisplayObserver != nil { refreshLidItem() }
         refreshHUDMenuState()
         UpdateChecker.shared.settingsChanged()
         let next = SamplingDemand.current().statusBarMetric
@@ -421,6 +424,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             case .on: lidItem.subtitle = locale.localized("Stays on after quitting Semono")
             }
         }
+        lidReminders.configure(enabled: state == .on) { [weak self] in
+            guard let self, !changingLidSleep, LidSleep.state == .on else { return }
+            changeLidSleep(false)
+        }
         if state == .on {
             if lidDisplayObserver == nil { lidDisplayObserver = LidDisplayObserver() }
         } else {
@@ -435,6 +442,31 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             refreshLidItem()
             return
         }
+        changeLidSleep(enable)
+    }
+
+    func confirmTermination() -> NSApplication.TerminateReply {
+        guard !changingLidSleep else { return .terminateCancel }
+        guard LidSleep.state == .on else { return .terminateNow }
+        let locale = LocaleManager.shared
+        let alert = NSAlert()
+        alert.messageText = locale.localized("System sleep is still disabled.")
+        alert.informativeText = locale.localized("This system setting uses more battery. Keep the vents clear and turn it off before putting your MacBook in a bag.")
+        alert.addButton(withTitle: locale.localized("Restore Sleep & Quit"))
+        alert.addButton(withTitle: locale.localized("Quit Without Restoring"))
+        alert.addButton(withTitle: locale.localized("Cancel")).keyEquivalent = "\u{1b}"
+        NSApp.activate()
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            guard LidSleep.state == .on else { return .terminateNow }
+            changeLidSleep(false, quitting: true)
+            return .terminateLater
+        case .alertSecondButtonReturn: return .terminateNow
+        default: return .terminateCancel
+        }
+    }
+
+    private func changeLidSleep(_ enable: Bool, quitting: Bool = false) {
         changingLidSleep = true
         refreshLidItem()
         let locale = LocaleManager.shared
@@ -445,6 +477,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             let result = await LidSleep.setEnabled(enable, prompt: prompt)
             changingLidSleep = false
             refreshLidItem()
+            if quitting { NSApp.reply(toApplicationShouldTerminate: result == .changed) }
             if result == .failed {
                 NSApp.activate()
                 let alert = NSAlert()
