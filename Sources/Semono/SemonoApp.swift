@@ -93,7 +93,14 @@ struct SemonoApp: App {
 
         Window("Data Monitor & Statistics", id: "monitor") {
             MonitorView(coordinator: appDelegate.metrics, history: appDelegate.metrics.history)
+                .onOpenURL { url in
+                    guard url.scheme == "semono", url.host == "monitor" else { return }
+                    DispatchQueue.main.async { WindowFronting.bringToFront(.monitor) }
+                }
         }
+        // Let SwiftUI route the widget URL to this scene instead of opening
+        // the first window (Settings) before an AppKit delegate receives it.
+        .handlesExternalEvents(matching: ["monitor"])
         .defaultSize(width: 1040, height: 810)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)

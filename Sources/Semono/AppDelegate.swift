@@ -107,11 +107,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }
 
-    func application(_ application: NSApplication, open urls: [URL]) {
-        guard urls.contains(where: { $0.scheme == "semono" && $0.host == "monitor" }) else { return }
-        DispatchQueue.main.async { WindowRouter.openMonitor?() }
-    }
-
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
