@@ -99,6 +99,7 @@ if [ -f "icon.png" ]; then
     sips -z 256 256 icon.png --out "$ICONSET/icon_256x256.png" >/dev/null
     sips -z 512 512 icon.png --out "$ICONSET/icon_256x256@2x.png" >/dev/null
     sips -z 512 512 icon.png --out "$ICONSET/icon_512x512.png" >/dev/null
+    cp icon.png "$ICONSET/icon_512x512@2x.png"
     # stderr is kept so a broken icon set fails loudly instead of silently.
     iconutil -c icns "$ICONSET" -o "${BUNDLE_DIR}/Contents/Resources/AppIcon.icns"
     rm -rf "$(dirname "$ICONSET")"
