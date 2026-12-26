@@ -3,3 +3,7 @@
 "Disk available" = "磁盘可用空间";
 "24h avg. memory" = "24 小时平均内存占用";
 "vs. yesterday" = "较昨日";
+"Disk" = "磁盘";
+"Available startup disk space and change since yesterday." = "查看启动盘可用空间及较昨日的变化。";
+"Memory" = "内存";
+"Average memory use and hourly readings over the last 24 hours." = "查看过去 24 小时的平均内存占用和每小时趋势。";

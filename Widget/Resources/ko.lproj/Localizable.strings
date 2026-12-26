@@ -3,3 +3,7 @@
 "Disk available" = "디스크 여유 공간";
 "24h avg. memory" = "24시간 평균 메모리";
 "vs. yesterday" = "어제 대비";
+"Disk" = "디스크";
+"Available startup disk space and change since yesterday." = "시동 디스크의 여유 공간과 어제 대비 변화를 확인합니다.";
+"Memory" = "메모리";
+"Average memory use and hourly readings over the last 24 hours." = "지난 24시간의 평균 메모리 사용률과 시간별 추이를 확인합니다.";

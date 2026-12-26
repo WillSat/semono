@@ -1,7 +1,13 @@
 import Foundation
 
+package enum WidgetKind: String, CaseIterable, Sendable {
+    // Preserve the original small widget's identity and history.
+    case combined = "Semono.StorageMemory"
+    case disk = "Semono.Disk"
+    case memory = "Semono.Memory"
+}
+
 package enum WidgetFiles {
-    package static let kind = "Semono.StorageMemory"
     package static var sharedHistory: URL? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "SemonoWidgetGroup") as? String,
               !group.isEmpty else { return nil }
@@ -96,19 +102,20 @@ package struct WidgetHistory: Codable, Sendable {
 
     /// WidgetKit can request a timeline or a snapshot with the displays off.
     /// In that case reuse the last disk value and leave the memory gap intact.
-    mutating func refresh(at date: Date, record: Bool, displayAwake: Bool,
+    mutating func refresh(at date: Date, record: Bool, displayAwake: Bool, kind: WidgetKind = .combined,
                           calendar: Calendar = .current,
                           readDisk: () -> DiskSpace? = DiskSpace.startupVolume,
                           readMemory: () -> Double? = { MemoryReader.read()?.fraction })
         -> (disk: DiskSpace?, change: Int64?, needsSave: Bool) {
         guard displayAwake else {
-            return (disks.last(where: { $0.date <= date })?.space, nil, false)
+            let cached = kind == .memory ? nil : disks.last(where: { $0.date <= date })?.space
+            return (cached, nil, false)
         }
         var needsSave = false
-        if record, let memory = readMemory() {
+        if kind != .disk, record, let memory = readMemory() {
             needsSave = self.record(memory, at: date)
         }
-        guard let disk = readDisk() else { return (nil, nil, needsSave) }
+        guard kind != .memory, let disk = readDisk() else { return (nil, nil, needsSave) }
 
         let yesterday = calendar.date(byAdding: .day, value: -1, to: date).flatMap { day in
             disks.last { calendar.isDate($0.date, inSameDayAs: day) && $0.total == disk.total && $0.space != nil }

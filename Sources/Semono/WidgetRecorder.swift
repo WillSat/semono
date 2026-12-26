@@ -23,7 +23,7 @@ final class WidgetRecorder {
         dirty = true
         let elapsed = lastFlush.map { date.timeIntervalSince($0) } ?? .infinity
         if elapsed >= 600 || elapsed < 0 {
-            write(reload: lastFlush == nil)
+            write(reload: lastFlush == nil ? [.combined, .memory] : [])
             lastFlush = date
         }
     }
@@ -32,20 +32,20 @@ final class WidgetRecorder {
         guard history.language != language else { return }
         history.language = language
         dirty = true
-        write(reload: true)
+        write(reload: WidgetKind.allCases)
     }
 
     func flush(wait: Bool = false) {
-        if dirty { write(reload: false) }
+        if dirty { write() }
         if wait { queue.sync {} }
     }
 
-    private func write(reload: Bool) {
+    private func write(reload: [WidgetKind] = []) {
         dirty = false
         queue.async { [history, file] in
             do {
                 try history.save(to: file)
-                if reload { WidgetCenter.shared.reloadTimelines(ofKind: WidgetFiles.kind) }
+                for kind in reload { WidgetCenter.shared.reloadTimelines(ofKind: kind.rawValue) }
             } catch {
                 Logger(subsystem: "com.semono.app", category: "widget")
                     .error("Unable to save widget history: \(error.localizedDescription, privacy: .public)")

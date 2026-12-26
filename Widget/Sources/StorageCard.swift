@@ -17,11 +17,11 @@ struct WidgetBackground: View {
 
 struct StorageCard: View {
     let entry: StorageEntry
-    @Environment(\.widgetFamily) private var family
+    let kind: WidgetKind
     @Environment(\.widgetRenderingMode) private var mode
     @Environment(\.colorScheme) private var scheme
 
-    private var wide: Bool { family == .systemMedium }
+    private var standalone: Bool { kind != .combined }
 
     private var diskColor: Color {
         guard mode == .fullColor else { return .primary }
@@ -63,35 +63,34 @@ struct StorageCard: View {
             Spacer(minLength: 0)
             Text(direction + amount).foregroundStyle(diskColor).layoutPriority(1)
         }
-        .font(.system(size: wide ? 12 : 11, weight: .medium, design: .rounded))
+        .font(.system(size: standalone ? 12 : 11, weight: .medium, design: .rounded))
         .accessibilityElement(children: .combine)
     }
 
     var body: some View {
         Group {
-            if wide {
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        diskHeading
-                        Spacer(minLength: 4)
-                        diskValue
-                        Spacer(minLength: 4)
-                        VStack(spacing: 10) {
-                            diskBar
-                            if let change = entry.diskChange { diskChange(change) }
-                        }
-                        .frame(height: 44)
+            switch kind {
+            case .disk:
+                VStack(alignment: .leading, spacing: 0) {
+                    diskHeading
+                    Spacer(minLength: 4)
+                    diskValue
+                    Spacer(minLength: 4)
+                    VStack(spacing: 10) {
+                        diskBar
+                        if let change = entry.diskChange { diskChange(change) }
                     }
-                    Divider()
-                    VStack(alignment: .leading, spacing: 0) {
-                        memoryHeading
-                        Spacer(minLength: 4)
-                        memoryValue
-                        Spacer(minLength: 4)
-                        memoryChart
-                    }
+                    .frame(height: 44)
                 }
-            } else {
+            case .memory:
+                VStack(alignment: .leading, spacing: 0) {
+                    memoryHeading
+                    Spacer(minLength: 4)
+                    memoryValue
+                    Spacer(minLength: 4)
+                    memoryChart
+                }
+            case .combined:
                 let gap: CGFloat = entry.diskChange == nil ? 8 : 4
                 VStack(alignment: .leading, spacing: 0) {
                     diskHeading
@@ -130,18 +129,14 @@ struct StorageCard: View {
     }
 
     private var diskValue: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(entry.disk.map { size($0.available) } ?? "—")
-                .font(.system(size: wide ? 30 : (entry.diskChange == nil ? 24 : 22),
-                              weight: .semibold, design: .rounded))
-            if let disk = entry.disk {
-                Text("/ " + size(disk.total))
-                    .font(.system(size: wide ? 12 : 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-            }
-        }
-        .accessibilityElement(children: .combine)
+        // Scale both parts together so the unit stays visible on small desktops.
+        let available = Text(entry.disk.map { size($0.available) } ?? "—")
+            .font(.system(size: standalone || entry.diskChange == nil ? 24 : 22,
+                          weight: .semibold, design: .rounded))
+        let total = Text(entry.disk.map { " / " + size($0.total) } ?? "")
+            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .foregroundStyle(.secondary)
+        return Text("\(available)\(total)")
     }
 
     private var diskBar: some View {
@@ -153,17 +148,17 @@ struct StorageCard: View {
                     .widgetAccentable()
             }
         }
-        .frame(height: wide ? 8 : 6)
+        .frame(height: standalone ? 8 : 6)
         .accessibilityHidden(true)
     }
 
     private var memoryValue: some View {
-        Text(percent).font(.system(size: wide ? 30 : 25, weight: .semibold, design: .rounded))
+        Text(percent).font(.system(size: standalone ? 30 : 25, weight: .semibold, design: .rounded))
     }
 
     private var memoryChart: some View {
         GeometryReader { proxy in
-            let gap: CGFloat = wide ? 2 : 1
+            let gap: CGFloat = standalone ? 2 : 1
             let width = max(1, (proxy.size.width - 23 * gap) / 24)
             HStack(alignment: .bottom, spacing: gap) {
                 ForEach(entry.memory.hours.indices, id: \.self) { i in
@@ -178,7 +173,7 @@ struct StorageCard: View {
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .frame(height: wide ? 44 : 28)
+        .frame(height: standalone ? 44 : 28)
         .widgetAccentable()
         .accessibilityHidden(true)
     }
@@ -188,6 +183,6 @@ struct StorageCard: View {
             Image(systemName: symbol).foregroundStyle(tint).widgetAccentable().accessibilityHidden(true)
             Text(label).foregroundStyle(.secondary)
         }
-        .font(.system(size: wide ? 13 : 12, weight: .semibold, design: .rounded))
+        .font(.system(size: standalone ? 13 : 12, weight: .semibold, design: .rounded))
     }
 }

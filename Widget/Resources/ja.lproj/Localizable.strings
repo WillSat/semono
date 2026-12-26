@@ -3,3 +3,7 @@
 "Disk available" = "ディスク空き容量";
 "24h avg. memory" = "24時間の平均メモリ";
 "vs. yesterday" = "前日比";
+"Disk" = "ディスク";
+"Available startup disk space and change since yesterday." = "起動ディスクの空き容量と前日からの変化を表示します。";
+"Memory" = "メモリ";
+"Average memory use and hourly readings over the last 24 hours." = "過去24時間の平均メモリ使用率と1時間ごとの推移を表示します。";

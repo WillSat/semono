@@ -3,3 +3,7 @@
 "Disk available" = "Disk available";
 "24h avg. memory" = "24h avg. memory";
 "vs. yesterday" = "vs. yesterday";
+"Disk" = "Disk";
+"Available startup disk space and change since yesterday." = "Available startup disk space and change since yesterday.";
+"Memory" = "Memory";
+"Average memory use and hourly readings over the last 24 hours." = "Average memory use and hourly readings over the last 24 hours.";

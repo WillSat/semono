@@ -77,11 +77,15 @@ lose pending readings. Old rows expire from queries immediately and are removed
 on the next weekly cleanup during a write. Turning history off stops recording
 and leaves the existing archive on disk. The widget keeps its separate history.
 
-### Storage & Memory widget
+### Desktop widgets
 
 Launch Semono once. Control-click the desktop, choose **Edit Widgets**,
-search for **Semono** and add the small or medium **Storage & Memory** widget.
-The medium size places storage and memory side by side. The bar shows
+search for **Semono** and choose **Disk**, **Memory** or **Storage & Memory**.
+All three use the small size. Add Disk and Memory separately to arrange
+them independently, or use Storage & Memory for both readings in one tile.
+If you used the previous medium layout, replace it with the two small widgets.
+
+The bar shows
 available space on the startup disk. The arrow shows the change in available
 space since yesterday's last reading. The widget hides this row if yesterday
 has no reading or the disk's total capacity has changed.

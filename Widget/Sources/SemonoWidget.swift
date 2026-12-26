@@ -19,6 +19,11 @@ struct StorageEntry: TimelineEntry, Sendable {
 }
 
 struct StorageProvider: TimelineProvider {
+    let kind: WidgetKind
+    // WidgetKit may request each kind concurrently. Serialize read-modify-write
+    // so a disk refresh cannot overwrite a memory sample (or vice versa).
+    private static let historyLock = NSLock()
+
     func placeholder(in context: Context) -> StorageEntry { .example }
 
     func getSnapshot(in context: Context, completion: @escaping @Sendable (StorageEntry) -> Void) {
@@ -31,29 +36,58 @@ struct StorageProvider: TimelineProvider {
     }
 
     private func current(record: Bool) -> StorageEntry {
-        let now = Date()
         let host = WidgetHistory.load(from: WidgetFiles.sharedHistory)
         let file = URL.applicationSupportDirectory.appendingPathComponent("widget-samples-v1.plist")
-        var local = WidgetHistory.load(from: file)
-        let sample = local.refresh(at: now, record: record, displayAwake: DisplayState.displayIsAwake())
-        if sample.needsSave { try? local.save(to: file) }
-        return StorageEntry(date: now, disk: sample.disk, diskChange: sample.change,
-                            memory: host.summary(at: now, fallback: local), language: host.language)
+        return Self.historyLock.withLock {
+            let now = Date()
+            var local = WidgetHistory.load(from: file)
+            let sample = local.refresh(at: now, record: record, displayAwake: DisplayState.displayIsAwake(), kind: kind)
+            if sample.needsSave { try? local.save(to: file) }
+            return StorageEntry(date: now, disk: sample.disk, diskChange: sample.change,
+                                memory: host.summary(at: now, fallback: local), language: host.language)
+        }
     }
 }
 
 @main
+struct SemonoWidgets: WidgetBundle {
+    var body: some Widget {
+        SemonoWidget()
+        DiskWidget()
+        MemoryWidget()
+    }
+}
+
+@MainActor
+private func configuration(for kind: WidgetKind) -> some WidgetConfiguration {
+    StaticConfiguration(kind: kind.rawValue, provider: StorageProvider(kind: kind)) { entry in
+        StorageCard(entry: entry, kind: kind)
+            .widgetURL(URL(string: "semono://monitor"))
+            .containerBackground(for: .widget) { WidgetBackground() }
+    }
+    .supportedFamilies([.systemSmall])
+}
+
 struct SemonoWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetFiles.kind, provider: StorageProvider()) { entry in
-            StorageCard(entry: entry)
-                .widgetURL(URL(string: "semono://monitor"))
-                .containerBackground(for: .widget) {
-                    WidgetBackground()
-                }
-        }
-        .configurationDisplayName("Storage & Memory")
-        .description("Available startup disk space and average memory use over the last 24 hours.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        configuration(for: .combined)
+            .configurationDisplayName("Storage & Memory")
+            .description("Available startup disk space and average memory use over the last 24 hours.")
+    }
+}
+
+struct DiskWidget: Widget {
+    var body: some WidgetConfiguration {
+        configuration(for: .disk)
+            .configurationDisplayName("Disk")
+            .description("Available startup disk space and change since yesterday.")
+    }
+}
+
+struct MemoryWidget: Widget {
+    var body: some WidgetConfiguration {
+        configuration(for: .memory)
+            .configurationDisplayName("Memory")
+            .description("Average memory use and hourly readings over the last 24 hours.")
     }
 }

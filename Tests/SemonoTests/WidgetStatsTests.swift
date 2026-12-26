@@ -107,7 +107,27 @@ struct WidgetStatsTests {
         #expect(update(172800, 42, total: 200) == nil)
     }
 
-    @Test func sleepingWidgetSkipsBothReadersAndLeavesMissingHoursEmpty() {
+    @Test func standaloneWidgetsShareHistoryButOnlyReadTheirOwnMetric() throws {
+        let yesterday = now.addingTimeInterval(-86_400)
+        var widget = WidgetHistory()
+        _ = widget.refresh(at: yesterday, record: true, displayAwake: true,
+                           readDisk: { DiskSpace(available: 60, total: 100) }, readMemory: { 0.3 })
+        let memory = widget.refresh(at: now, record: true, displayAwake: true, kind: .memory,
+                                    readDisk: { Issue.record("Unexpected disk read"); return nil },
+                                    readMemory: { 0.6 })
+        #expect(memory.needsSave && memory.disk == nil)
+        let encoded = try PropertyListEncoder().encode(widget)
+        widget = try PropertyListDecoder().decode(WidgetHistory.self, from: encoded)
+        let disk = widget.refresh(at: now, record: true, displayAwake: true, kind: .disk,
+                                  readDisk: { DiskSpace(available: 55, total: 100) },
+                                  readMemory: { Issue.record("Unexpected memory read"); return nil })
+        #expect(disk.needsSave && disk.change == -5)
+        #expect(widget.summary(at: now).average == 0.6)
+        #expect(WidgetKind.combined.rawValue == "Semono.StorageMemory")
+    }
+
+    @Test(arguments: WidgetKind.allCases)
+    func sleepingWidgetSkipsBothReadersAndLeavesMissingHoursEmpty(kind: WidgetKind) {
         var widget = WidgetHistory()
         let disk = DiskSpace(available: 60, total: 100)
         let first = widget.refresh(at: now, record: true, displayAwake: true,
@@ -115,10 +135,11 @@ struct WidgetStatsTests {
         #expect(first.needsSave && first.change == nil)
         let later = now.addingTimeInterval(7200)
         for record in [true, false] {
-            let asleep = widget.refresh(at: later, record: record, displayAwake: false,
+            let asleep = widget.refresh(at: later, record: record, displayAwake: false, kind: kind,
                                         readDisk: { Issue.record("Read disk during sleep"); return nil },
                                         readMemory: { Issue.record("Read memory during sleep"); return nil })
-            #expect(!asleep.needsSave && asleep.disk == disk && asleep.change == nil)
+            #expect(!asleep.needsSave && asleep.change == nil)
+            #expect(asleep.disk == (kind == .memory ? nil : disk))
         }
         let day = widget.summary(at: later)
         #expect(day.count == 1 && day.average == 0.5)
