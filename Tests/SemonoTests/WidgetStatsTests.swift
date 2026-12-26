@@ -83,6 +83,52 @@ struct WidgetStatsTests {
         #expect(DiskSpace(available: 0, total: 0) == nil)
     }
 
+    @Test func diskChangeUsesLastReadingYesterdayAndSurvivesRestart() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        // The previous local day was only 23 hours long.
+        let today = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 9, minute: 30)))
+        var widget = WidgetHistory()
+        func update(_ offset: Double, _ available: Int64, total: Int64 = 100, record: Bool = true) -> Int64? {
+            widget.refresh(at: today.addingTimeInterval(offset), record: record, displayAwake: true,
+                           calendar: calendar, readDisk: { DiskSpace(available: available, total: total) },
+                           readMemory: { nil }).change
+        }
+        #expect(update(-86400, 90) == nil)
+        #expect(update(-7200, 50) == -40)
+        #expect(update(-3600, 40) == -50)
+        #expect(update(-3000, 99, record: false) == 9)
+        let encoded = try PropertyListEncoder().encode(widget)
+        widget = try PropertyListDecoder().decode(WidgetHistory.self, from: encoded)
+        #expect(update(0, 35) == -5)
+        #expect(update(1800, 45) == 5)
+        #expect(update(3600, 40) == 0)
+        #expect(update(5400, 45, total: 200) == nil)
+        #expect(update(172800, 42, total: 200) == nil)
+    }
+
+    @Test func sleepingWidgetSkipsBothReadersAndLeavesMissingHoursEmpty() {
+        var widget = WidgetHistory()
+        let disk = DiskSpace(available: 60, total: 100)
+        let first = widget.refresh(at: now, record: true, displayAwake: true,
+                                   readDisk: { disk }, readMemory: { 0.5 })
+        #expect(first.needsSave && first.change == nil)
+        let later = now.addingTimeInterval(7200)
+        for record in [true, false] {
+            let asleep = widget.refresh(at: later, record: record, displayAwake: false,
+                                        readDisk: { Issue.record("Read disk during sleep"); return nil },
+                                        readMemory: { Issue.record("Read memory during sleep"); return nil })
+            #expect(!asleep.needsSave && asleep.disk == disk && asleep.change == nil)
+        }
+        let day = widget.summary(at: later)
+        #expect(day.count == 1 && day.average == 0.5)
+        #expect(day.hours[21] == 0.5 && day.hours[22] == nil && day.hours[23] == nil)
+        let awake = widget.refresh(at: later, record: true, displayAwake: true,
+                                   readDisk: { nil }, readMemory: { 0.75 })
+        #expect(awake.needsSave && awake.disk == nil)
+        #expect(widget.summary(at: later).hours[23] == 0.75)
+    }
+
     @Test func rollingWindowSurvivesCompactionRestartAndClockRollback() throws {
         var host = WidgetHistory()
         for i in 0..<3200 {

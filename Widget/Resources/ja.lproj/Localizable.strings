@@ -2,3 +2,4 @@
 "Available startup disk space and average memory use over the last 24 hours." = "起動ディスクの空き容量と過去 24 時間の平均メモリ使用率を表示します。";
 "Disk available" = "ディスク空き容量";
 "24h avg. memory" = "24時間の平均メモリ";
+"vs. yesterday" = "前日比";

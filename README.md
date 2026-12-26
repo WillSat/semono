@@ -80,13 +80,17 @@ and leaves the existing archive on disk. The widget keeps its separate history.
 ### Storage & Memory widget
 
 Launch Semono once. Control-click the desktop, choose **Edit Widgets**,
-search for **Semono** and add the small **Storage & Memory** widget.
-The bar shows available space on the startup disk. The percentage shows
-average memory use over the last 24 hours. Each column covers one hour,
+search for **Semono** and add the small or medium **Storage & Memory** widget.
+The medium size places storage and memory side by side. The bar shows
+available space on the startup disk. The arrow shows the change in available
+space since yesterday's last reading. The widget hides this row if yesterday
+has no reading or the disk's total capacity has changed.
+The percentage shows average memory use over the last 24 hours. Each column covers one hour,
 with the newest hour on the right. A dim dot marks an hour without data.
 Click the widget to open Data Monitor.
 
-The widget keeps its own local history across launches. It averages only
+The widget skips disk and memory sampling while all displays sleep. It
+keeps its own local history across launches and averages only
 sampled minutes, so it starts with the first reading and skips gaps.
 It requests a refresh every 30 minutes. macOS schedules the actual updates.
 With an Apple signing identity, the app also shares up to one reading per

@@ -11,6 +11,7 @@
 		A10000000000000000000003 = {isa = PBXBuildFile; fileRef = A20000000000000000000003; };
 		A10000000000000000000004 = {isa = PBXBuildFile; fileRef = A20000000000000000000004; };
 		A10000000000000000000005 = {isa = PBXBuildFile; fileRef = A30000000000000000000002; };
+		A10000000000000000000006 = {isa = PBXBuildFile; fileRef = A20000000000000000000009; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,12 +29,13 @@
 		A20000000000000000000015 = {isa = PBXFileReference; name = ko; path = Resources/ko.lproj/Localizable.strings; lastKnownFileType = text.plist.strings; sourceTree = "<group>"; };
 		A20000000000000000000016 = {isa = PBXFileReference; name = es; path = Resources/es.lproj/Localizable.strings; lastKnownFileType = text.plist.strings; sourceTree = "<group>"; };
 		A20000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Widget.xcconfig; sourceTree = "<group>"; };
+		A20000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../Sources/WidgetSupport/DisplayState.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 		A30000000000000000000001 = {
 			isa = PBXGroup;
 			children = (A20000000000000000000001, A20000000000000000000002,
-				A20000000000000000000003, A20000000000000000000004,
+				A20000000000000000000003, A20000000000000000000004, A20000000000000000000009,
 				A20000000000000000000006, A20000000000000000000007,
 				A30000000000000000000002, A20000000000000000000008, A20000000000000000000005);
 			sourceTree = "<group>";
@@ -49,7 +51,7 @@
 		A40000000000000000000001 = {
 			isa = PBXSourcesBuildPhase;
 			files = (A10000000000000000000001, A10000000000000000000002,
-				A10000000000000000000003, A10000000000000000000004);
+				A10000000000000000000003, A10000000000000000000004, A10000000000000000000006);
 		};
 		A40000000000000000000002 = {
 			isa = PBXResourcesBuildPhase;

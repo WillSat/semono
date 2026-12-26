@@ -2,3 +2,4 @@
 "Available startup disk space and average memory use over the last 24 hours." = "Espacio disponible en el disco de arranque y uso medio de la memoria en las últimas 24 horas.";
 "Disk available" = "Espacio disponible";
 "24h avg. memory" = "Memoria media · 24 h";
+"vs. yesterday" = "Respecto a ayer";

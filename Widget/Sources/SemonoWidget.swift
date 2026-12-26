@@ -4,6 +4,7 @@ import WidgetKit
 struct StorageEntry: TimelineEntry, Sendable {
     let date: Date
     let disk: DiskSpace?
+    let diskChange: Int64?
     let memory: MemoryDay
     let language: String?
 
@@ -12,6 +13,7 @@ struct StorageEntry: TimelineEntry, Sendable {
                                 0.52, 0.67, 0.56, 0.58, 0.6, 0.66, 0.53, 0.44,
                                 0.48, 0.54, 0.56, 0.71, 0.77, 0.65, 0.58, 0.57]
         return Self(date: .now, disk: DiskSpace(available: 186_000_000_000, total: 494_000_000_000),
+                    diskChange: -3_200_000_000,
                     memory: MemoryDay(average: 0.52, hours: hours, count: 1440), language: nil)
     }
 }
@@ -33,10 +35,9 @@ struct StorageProvider: TimelineProvider {
         let host = WidgetHistory.load(from: WidgetFiles.sharedHistory)
         let file = URL.applicationSupportDirectory.appendingPathComponent("widget-samples-v1.plist")
         var local = WidgetHistory.load(from: file)
-        if record, let memory = MemoryReader.read(), local.record(memory.fraction, at: now) {
-            try? local.save(to: file)
-        }
-        return StorageEntry(date: now, disk: .startupVolume(),
+        let sample = local.refresh(at: now, record: record, displayAwake: DisplayState.displayIsAwake())
+        if sample.needsSave { try? local.save(to: file) }
+        return StorageEntry(date: now, disk: sample.disk, diskChange: sample.change,
                             memory: host.summary(at: now, fallback: local), language: host.language)
     }
 }
@@ -53,6 +54,6 @@ struct SemonoWidget: Widget {
         }
         .configurationDisplayName("Storage & Memory")
         .description("Available startup disk space and average memory use over the last 24 hours.")
-        .supportedFamilies([.systemSmall])
+        .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
