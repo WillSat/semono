@@ -6,6 +6,15 @@ enum MonitorMetric: Int, CaseIterable, Identifiable, Sendable {
     case cpu, gpu, power, memory, cpuTemp, gpuTemp, battery
     case upload, download, read, write, fan1, fan2, compressed, swap
     var id: Self { self }
+
+    var savesHistory: Bool {
+        switch self {
+        case .upload, .download, .read, .write, .fan1, .fan2: false
+        case .cpu, .gpu, .power, .memory, .cpuTemp, .gpuTemp, .battery, .compressed, .swap: true
+        }
+    }
+
+    static let archived = allCases.filter(\.savesHistory)
 }
 
 /// Retain totals so merging a partial bucket after a restart never averages averages.
@@ -164,7 +173,7 @@ final class MonitorHistory: ObservableObject {
             archive?.close(wait: false)
             archive = nil
         }
-        for stream in series { stream.setPersistence(enabled) }
+        for key in MonitorMetric.archived { self[key].setPersistence(enabled) }
         guard enabled else { return }
         let archive = makeArchive()
         self.archive = archive
@@ -192,7 +201,7 @@ final class MonitorHistory: ObservableObject {
 
     func flush(wait: Bool = false, at date: Date = .now) {
         guard let archive else { return }
-        let batch = MonitorMetric.allCases.compactMap { key -> HistoryRecord? in
+        let batch = MonitorMetric.archived.compactMap { key -> HistoryRecord? in
             let b = self[key].takePending()
             return b.count == 0 ? nil : HistoryRecord(metric: key, bucket: b)
         }
@@ -217,7 +226,7 @@ final class MonitorHistory: ObservableObject {
         // Enqueue the read before releasing the main actor. Include the open
         // interval without forcing a write when the history page opens.
         let live = self[metric].pending
-        guard let archive else { return [] }
+        guard metric.savesHistory, let archive else { return [] }
         let token = HistoryReadToken()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
@@ -281,7 +290,7 @@ final class MonitorHistory: ObservableObject {
         }
         if time < end {
             series = MonitorMetric.allCases.map { _ in MonitorSeries() }
-            if enabled { for stream in series { stream.setPersistence(true) } }
+            if enabled { for key in MonitorMetric.archived { self[key].setPersistence(true) } }
             interrupt()
         }
         end = time

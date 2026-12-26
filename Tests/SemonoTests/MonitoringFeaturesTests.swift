@@ -82,10 +82,12 @@ struct MonitoringFeaturesTests {
         #expect(MonitorMetric.download.format(678_321, compact: true) == "678KB/s")
     }
 
-    @Test func historyCategoriesExposeEveryMetricAndRememberEachChoice() {
+    @Test func historyCategoriesExposeOnlyArchivedMetricsAndRememberEachChoice() {
         let metrics = HistoryCategory.allCases.flatMap(\.metrics)
-        #expect(metrics.count == MonitorMetric.allCases.count)
-        #expect(Set(metrics) == Set(MonitorMetric.allCases))
+        #expect(HistoryCategory.allCases == [.performance, .memory, .temperature])
+        #expect(HistoryCategory.temperature.metrics == [.cpuTemp, .gpuTemp, .battery])
+        #expect(metrics.count == MonitorMetric.archived.count)
+        #expect(Set(metrics) == Set(MonitorMetric.archived))
         var selection = HistoryMetricSelection()
         #expect(selection.metric == .memory)
         for category in HistoryCategory.allCases {

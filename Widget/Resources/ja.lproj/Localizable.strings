@@ -1,9 +1,13 @@
 "Storage & Memory" = "ディスクとメモリ";
 "Available startup disk space and average memory use over the last 24 hours." = "起動ディスクの空き容量と過去 24 時間の平均メモリ使用率を表示します。";
-"Disk available" = "ディスク空き容量";
-"24h avg. memory" = "24時間の平均メモリ";
+"Disk · Available" = "ディスク · 空き容量";
+"Memory · 24h avg." = "メモリ · 24時間平均";
 "vs. yesterday" = "前日比";
 "Disk" = "ディスク";
 "Available startup disk space and change since yesterday." = "起動ディスクの空き容量と前日からの変化を表示します。";
 "Memory" = "メモリ";
 "Average memory use and hourly readings over the last 24 hours." = "過去24時間の平均メモリ使用率と1時間ごとの推移を表示します。";
+"Battery" = "バッテリー";
+"Battery · 24h drain" = "電池 · 24時間消費";
+"/ hour" = "/ 時間";
+"Average hourly drain while not charging and battery levels over the last 24 hours." = "過去24時間の充電中を除く1時間あたりの平均消費量とバッテリー残量の推移を表示します。";

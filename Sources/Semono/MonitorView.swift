@@ -142,6 +142,7 @@ struct LiveMonitorPanel: View {
 
     var body: some View {
         let duration = Double(minutes * 60)
+        let liveOnly = !group.metrics.contains(where: \.savesHistory)
         let end = history.end
         let rows = MonitorMetric.allCases.map { metric in
             MonitorRow(metric: metric, current: history[metric].current,
@@ -150,7 +151,7 @@ struct LiveMonitorPanel: View {
         VStack(spacing: 16) {
             MonitorHeading(page: .live) {
                 Picker(t("Time Range"), selection: $minutes) {
-                    ForEach(history.enabled ? [1, 5, 15, 60, 360, 720, 1440] : [1, 5, 15], id: \.self) { value in
+                    ForEach(history.enabled && !liveOnly ? [1, 5, 15, 60, 360, 720, 1440] : [1, 5, 15], id: \.self) { value in
                         Text(value < 60 ? "\(value) \(t("min"))" : "\(value / 60) \(t("hr"))").tag(value)
                     }
                 }.pickerStyle(.segmented).labelsHidden()
@@ -163,7 +164,10 @@ struct LiveMonitorPanel: View {
                             GridRow {
                                 ForEach(MonitorGroup.allCases.dropFirst(section * 4).prefix(4)) { item in
                                     let series = item.metrics.map { rows[$0.rawValue] }
-                                    Button { group = item } label: {
+                                    Button {
+                                        if !item.metrics.contains(where: \.savesHistory) { minutes = min(minutes, 15) }
+                                        group = item
+                                    } label: {
                                         MetricTile(title: t(item.rawValue), symbol: item.symbol, rows: series,
                                                    selected: item == group, cursor: cursor, end: end, duration: duration)
                                     }
@@ -175,7 +179,8 @@ struct LiveMonitorPanel: View {
                         }
                     }
                     sensorDetails
-                    Label(t(history.enabled ? "Longer charts use 10-minute summaries. Gaps indicate missing readings." : "Live Monitor keeps 15 minutes in memory. Enable Historical Statistics to save longer trends."), systemImage: "info.circle")
+                    Label(liveOnly ? "\(t("Live Monitor")) · 15 \(t("min"))" :
+                            t(history.enabled ? "Longer charts use 10-minute summaries. Gaps indicate missing readings." : "Live Monitor keeps 15 minutes in memory. Enable Historical Statistics to save longer trends."), systemImage: "info.circle")
                         .font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(.bottom, 20)

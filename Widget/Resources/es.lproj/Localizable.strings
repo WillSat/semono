@@ -1,9 +1,13 @@
 "Storage & Memory" = "Disco y memoria";
 "Available startup disk space and average memory use over the last 24 hours." = "Espacio disponible en el disco de arranque y uso medio de la memoria en las últimas 24 horas.";
-"Disk available" = "Espacio disponible";
-"24h avg. memory" = "Memoria media · 24 h";
+"Disk · Available" = "Disco · Disponible";
+"Memory · 24h avg." = "Memoria · Media 24 h";
 "vs. yesterday" = "Respecto a ayer";
 "Disk" = "Disco";
 "Available startup disk space and change since yesterday." = "Espacio disponible en el disco de arranque y cambio desde ayer.";
 "Memory" = "Memoria";
 "Average memory use and hourly readings over the last 24 hours." = "Uso medio de memoria y lecturas por hora de las últimas 24 horas.";
+"Battery" = "Batería";
+"Battery · 24h drain" = "Batería · Gasto 24 h";
+"/ hour" = "/ hora";
+"Average hourly drain while not charging and battery levels over the last 24 hours." = "Consumo medio por hora sin cargar y niveles de batería de las últimas 24 horas.";

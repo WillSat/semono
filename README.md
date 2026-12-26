@@ -50,7 +50,9 @@ readings without changing your own HUD.
 memory usage, compressed memory and swap, network traffic, disk activity
 and fan speeds. Select one of the eight small charts to see it in detail.
 The charts share a range of 1, 5 or 15 minutes.
-Saving history adds 1, 6, 12 and 24 hour views. Hover to compare readings at one time. Click to
+Saving history adds 1, 6, 12 and 24 hour views for CPU, GPU, power,
+memory and temperatures, including battery temperature. Network traffic,
+disk activity and fan speeds stay in the 15-minute live view only. Hover to compare readings at one time. Click to
 pin that time while switching metrics, then click again or choose **Live** to
 release it. The minimum, sample mean and maximum cover the full range.
 Expand **Sensor Details** to see individual temperature sensors.
@@ -80,26 +82,36 @@ and leaves the existing archive on disk. The widget keeps its separate history.
 ### Desktop widgets
 
 Launch Semono once. Control-click the desktop, choose **Edit Widgets**,
-search for **Semono** and choose **Disk**, **Memory** or **Storage & Memory**.
-All three use the small size. Add Disk and Memory separately to arrange
-them independently, or use Storage & Memory for both readings in one tile.
-If you used the previous medium layout, replace it with the two small widgets.
+search for **Semono** and choose **Disk**, **Memory**, **Storage & Memory** or **Battery**.
+All use the small size. Add Disk and Memory separately to arrange them
+independently, or use Storage & Memory for both readings in one tile.
 
-The bar shows
-available space on the startup disk. The arrow shows the change in available
+**Battery** requires read-only access to the current system Powerlog
+database and its WAL and SHM files. Only the widget extension receives this
+permission. Build with `SEMONO_POWERLOG=0 ./build.sh` to omit both the Battery
+widget and this permission.
+The widget reads only timestamps, battery levels and charging states for
+the past 24 hours. It divides the total charge lost by the observed hours
+without charging, including time with no change in level. It skips intervals
+with a charging endpoint, rising level or a gap over one hour. The rate is
+hidden when there are no qualifying intervals. Each of the 24 bars shows
+the last system reading in that hour. Green shading and a bolt mark charging
+hours. Semono stores no battery level, charging or Low Power Mode history. The schema is undocumented, and missing
+or unavailable system data leaves gaps or an empty card.
+
+The disk bar shows available space on the startup disk. The arrow shows the change in available
 space since yesterday's last reading. The widget hides this row if yesterday
 has no reading or the disk's total capacity has changed.
-The percentage shows average memory use over the last 24 hours. Each column covers one hour,
+The memory percentage shows average memory use over the last 24 hours. Each column covers one hour,
 with the newest hour on the right. A dim dot marks an hour without data.
 Click the widget to open Data Monitor.
 
-The widget skips disk and memory sampling while all displays sleep. It
-keeps its own local history across launches and averages only
-sampled minutes, so it starts with the first reading and skips gaps.
-It requests a refresh every 30 minutes. macOS schedules the actual updates.
+The disk and memory widgets skip sampling while all displays sleep. They keep
+local history across launches. Memory averages include only sampled minutes.
+Each widget requests a refresh every 30 minutes. macOS schedules the actual updates.
 With an Apple signing identity, the app also shares up to one reading per
-minute whenever it collects memory data. Ad-hoc builds use only the readings
-the widget can collect on its own timeline.
+minute whenever it collects memory data. Ad-hoc builds use only the memory
+readings the widget collects on its own timeline.
 
 ### Alerts
 

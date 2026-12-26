@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import Semono
 
@@ -19,6 +20,47 @@ struct HistoryArchiveTests {
         flags.collectCPU = true
         history.record(.init(cpuUsage: fraction), flags: flags, interval: 2, temperatureInterval: 4,
                        visible: false, date: now.addingTimeInterval(offset))
+    }
+
+    @Test @MainActor func liveOnlyMetricsNeverReachSQLiteEvenAfterClockRollback() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let history = MonitorHistory()
+        history.setPersistence(true, at: now) { HistoryArchive(url: url) }
+        var flags = Sampler.Flags.none
+        flags.collectNetwork = true
+        flags.collectStorage = true
+        flags.collectFans = true
+        flags.temperature = .battery
+        let live: [MonitorMetric] = [.upload, .download, .read, .write, .fan1, .fan2]
+        for offset in [5.0, 0.0] {
+            history.record(.init(downloadSpeed: 1, uploadSpeed: 2, diskReadSpeed: 3, diskWriteSpeed: 4,
+                                 temperatures: .init("BAT=32"), fans: .init("2 1200 1300")),
+                           flags: flags, interval: 2, temperatureInterval: 4,
+                           visible: true, date: now.addingTimeInterval(offset))
+            for metric in live {
+                #expect(history[metric].current != nil)
+                #expect(history[metric].samples(endingAt: history.end, duration: 900).count == 1)
+                #expect(history[metric].pending.count == 0)
+            }
+            #expect(history[.battery].pending.mean == 32)
+        }
+        history.flush(wait: true, at: now)
+        let date = now.addingTimeInterval(6)
+        #expect(try await history.hourly(.battery, at: date).first?.mean == 32)
+        for metric in live { #expect(try await history.hourly(metric, at: date).isEmpty) }
+        history.finish()
+        let writer = HistoryDatabase(url: url)
+        try writer.save(live.map { record(now, 42, metric: $0) }, at: now)
+        writer.close()
+        var db: OpaquePointer?
+        try #require(sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        var query: OpaquePointer?
+        try #require(sqlite3_prepare_v2(db, "SELECT metric FROM samples ORDER BY step", -1, &query, nil) == SQLITE_OK)
+        defer { sqlite3_finalize(query) }
+        var ids: [Int] = []
+        while sqlite3_step(query) == SQLITE_ROW { ids.append(Int(sqlite3_column_int(query, 0))) }
+        #expect(ids == [MonitorMetric.battery.rawValue, MonitorMetric.battery.rawValue])
     }
 
     @Test @MainActor func offKeepsOnlyShortReadingsAndNeverOpensStorage() async throws {

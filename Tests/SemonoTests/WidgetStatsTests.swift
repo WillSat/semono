@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import WidgetSupport
 
@@ -126,8 +127,89 @@ struct WidgetStatsTests {
         #expect(WidgetKind.combined.rawValue == "Semono.StorageMemory")
     }
 
+    @Test func batteryUsesOnlySystemRowsAndKeepsGapsAndCharging() throws {
+        let charge = try #require(BatteryLevel(current: 60, maximum: 100, charging: true))
+        let last = try #require(BatteryLevel(current: 80, maximum: 100, charging: false))
+        let rows = [-86400, -10800, -7200, -60, 1].map {
+            BatteryReading(date: now.addingTimeInterval(Double($0)), level: charge)
+        }
+        let day = try #require(BatteryDay.systemReadings([BatteryReading(date: now, level: last)] + rows, at: now))
+        #expect(day.hours.count == 24 && day.hours.prefix(20).allSatisfy { $0 == nil })
+        #expect(day.hours[22] == nil && day.hours[23] == 0.8)
+        #expect(Array(day.chargingHours.rangeView) == [20..<22, 23..<24])
+        #expect(!day.chargingHours.contains(22))
+        #expect(BatteryDay.systemReadings([], at: now) == nil)
+        #expect(BatteryDay.systemReadings(rows, at: now.addingTimeInterval(90_000)) == nil)
+    }
+
+    @Test func hourlyDrainWeightsOnlyObservedNonChargingTime() throws {
+        func reading(_ minutesAgo: Int, _ percent: Int, charging: Bool = false) throws -> BatteryReading {
+            let level = try #require(BatteryLevel(current: percent, maximum: 100, charging: charging))
+            return BatteryReading(date: now.addingTimeInterval(Double(-60 * minutesAgo)), level: level)
+        }
+        let rows = try [
+            reading(240, 100), reading(180, 100), reading(165, 95),
+            reading(160, 94, charging: true), reading(155, 99),
+            reading(60, 85), reading(50, 86), reading(5, 83)
+        ]
+        // Flat for 60 minutes, then drops of 5 and 3 points over 15 and 45 minutes.
+        let day = try #require(BatteryDay.systemReadings(rows.reversed(), at: now))
+        let rate = try #require(day.hourlyDrain)
+        #expect(abs(rate - 0.04) < 0.000001)
+        #expect(day.hours.count == 24)
+        #expect(BatteryDay.systemReadings(Array(rows.prefix(2)), at: now)?.hourlyDrain == 0)
+        let insufficient = try #require(BatteryDay.systemReadings(Array(rows[2...6]), at: now))
+        #expect(insufficient.hourlyDrain == nil)
+        #expect(!insufficient.chargingHours.isEmpty)
+    }
+
+    @Test func oldBatteryCacheIsIgnoredAndOmittedOnNextSave() throws {
+        let json = #"{"readings":[],"batteries":[{"date":5,"level":{"fraction":0.12,"charging":true,"lowPower":true}}]}"#
+        var history = try JSONDecoder().decode(WidgetHistory.self, from: Data(json.utf8))
+        let sample = history.refresh(at: now, record: true, displayAwake: true, kind: .battery,
+                                     readDisk: { Issue.record("Unexpected disk read"); return nil },
+                                     readMemory: { Issue.record("Unexpected memory read"); return nil })
+        #expect(!sample.needsSave)
+        let data = try JSONEncoder().encode(history)
+        #expect(!String(decoding: data, as: UTF8.self).contains("batteries"))
+    }
+
+    @Test func batteryRejectsInvalidCapacityAndRetainsZero() {
+        #expect(BatteryLevel(current: 0, maximum: 100, charging: false)?.fraction == 0)
+        #expect(BatteryLevel(current: 3000, maximum: 4000, charging: true)?.fraction == 0.75)
+        #expect(BatteryLevel(current: 101, maximum: 100, charging: false) == nil)
+        #expect(BatteryLevel(current: 0, maximum: 0, charging: false) == nil)
+    }
+
+    #if DEBUG
+    @Test func powerlogIsReadOnlyBoundedAndReturnsNoDataWhenUnavailable() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(PowerlogBattery.readings(at: now, path: file.path).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        var db: OpaquePointer?
+        try #require(sqlite3_open(file.path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        #expect(PowerlogBattery.readings(at: now, path: file.path).isEmpty)
+        let t = now.timeIntervalSince1970
+        let sql = """
+            CREATE TABLE PLBatteryAgent_EventBackward_BatteryUI(timestamp REAL, Level REAL, IsCharging INTEGER);
+            INSERT INTO PLBatteryAgent_EventBackward_BatteryUI VALUES
+            (\(t - 86400), 80, 0), (\(t + 1), 99, 1), (\(t - 200), NULL, 0), (\(t - 10), 120, 1),
+            (\(t - 7200), 60, 0), (\(t - 100), 72, 1), (\(t - 2000), 70, 1);
+            """
+        try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        let system = PowerlogBattery.readings(at: now, path: file.path)
+        #expect(system.map { $0.level.fraction } == [0.6, 0.7, 0.72])
+        let day = try #require(BatteryDay.systemReadings(system, at: now))
+        #expect(day.chargingHours == IndexSet(integer: 23))
+        #expect(day.hours[21] == 0.6 && day.hours[23] == 0.72)
+        #expect(BatteryDay.systemReadings([], at: now) == nil)
+    }
+    #endif
+
     @Test(arguments: WidgetKind.allCases)
-    func sleepingWidgetSkipsBothReadersAndLeavesMissingHoursEmpty(kind: WidgetKind) {
+    func sleepingWidgetSkipsReadersAndLeavesMissingHoursEmpty(kind: WidgetKind) {
         var widget = WidgetHistory()
         let disk = DiskSpace(available: 60, total: 100)
         let first = widget.refresh(at: now, record: true, displayAwake: true,
@@ -139,7 +221,7 @@ struct WidgetStatsTests {
                                         readDisk: { Issue.record("Read disk during sleep"); return nil },
                                         readMemory: { Issue.record("Read memory during sleep"); return nil })
             #expect(!asleep.needsSave && asleep.change == nil)
-            #expect(asleep.disk == (kind == .memory ? nil : disk))
+            #expect(asleep.disk == (kind == .disk || kind == .combined ? disk : nil))
         }
         let day = widget.summary(at: later)
         #expect(day.count == 1 && day.average == 0.5)

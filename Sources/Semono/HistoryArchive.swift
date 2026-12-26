@@ -145,6 +145,7 @@ final class HistoryDatabase {
     }
 
     func save(_ records: [HistoryRecord], at date: Date) throws {
+        let records = records.filter { $0.metric.savesHistory }
         guard !records.isEmpty else { return }
         try open()
         let insert = try statement("""
@@ -195,6 +196,7 @@ final class HistoryDatabase {
     func load(_ tier: HistoryTier, metric: MonitorMetric? = nil, since: Date? = nil, at date: Date,
               token: HistoryReadToken? = nil) throws -> [HistoryRecord] {
         if token?.isCancelled == true { throw CancellationError() }
+        if let metric, !metric.savesHistory { return [] }
         if connection == nil && !FileManager.default.fileExists(atPath: url.path) { return [] }
         try open()
         if let token {
@@ -226,7 +228,7 @@ final class HistoryDatabase {
             if status == SQLITE_INTERRUPT { throw CancellationError() }
             if status == SQLITE_DONE { return records }
             try requireOK(status, expected: SQLITE_ROW)
-            guard let key = MonitorMetric(rawValue: Int(sqlite3_column_int(query, 0))) else { continue }
+            guard let key = MonitorMetric(rawValue: Int(sqlite3_column_int(query, 0))), key.savesHistory else { continue }
             let b = MonitorBucket(start: sqlite3_column_double(query, 1), end: sqlite3_column_double(query, 2),
                                   minimum: sqlite3_column_double(query, 3), maximum: sqlite3_column_double(query, 4),
                                   sum: sqlite3_column_double(query, 5), count: Int(sqlite3_column_int64(query, 6)))

@@ -166,10 +166,16 @@ PLIST
 # Build a native XPC app extension with Xcode's entry point and metadata.
 WIDGET_CONFIG=Release
 if [ "$BUILD_CONFIG" = debug ]; then WIDGET_CONFIG=Debug; fi
+# Keep Battery registration and its widget-only read permission in sync.
+WIDGET_CONDITIONS=""
+if [ "${SEMONO_POWERLOG:-1}" = 1 ]; then
+    WIDGET_CONDITIONS=SEMONO_POWERLOG
+fi
 WIDGET_BUILD="$PWD/.build/widget-products"
 xcodebuild -quiet -project Widget/SemonoWidget.xcodeproj -target SemonoWidget \
     -configuration "$WIDGET_CONFIG" CODE_SIGNING_ALLOWED=NO \
     SYMROOT="$WIDGET_BUILD" OBJROOT="$PWD/.build/widget-intermediates" \
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS="$WIDGET_CONDITIONS" \
     MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUM" build
 WIDGET_DIR="$BUNDLE_DIR/Contents/PlugIns/SemonoWidget.appex"
 mkdir -p "$BUNDLE_DIR/Contents/PlugIns"
@@ -189,6 +195,14 @@ fi
 WIDGET_ENTITLEMENTS="$BIN_DIR/SemonoWidget.entitlements"
 APP_ENTITLEMENTS="$BIN_DIR/Semono.entitlements"
 cp Widget/Widget.entitlements "$WIDGET_ENTITLEMENTS"
+if [ "$WIDGET_CONDITIONS" = SEMONO_POWERLOG ]; then
+    KEY=com.apple.security.temporary-exception.files.absolute-path.read-only
+    POWERLOG=/private/var/db/powerlog/Library/BatteryLife/CurrentPowerlog.PLSQL
+    /usr/libexec/PlistBuddy -c "Add :$KEY array" "$WIDGET_ENTITLEMENTS"
+    for suffix in '' -wal -shm; do
+        /usr/libexec/PlistBuddy -c "Add :$KEY: string $POWERLOG$suffix" "$WIDGET_ENTITLEMENTS"
+    done
+fi
 APP_ARGS=("${SIGN_ARGS[@]}")
 if [ -n "$SIGN_IDENTITY" ]; then
     # macOS supports a Team-ID-prefixed group without a provisioning profile.

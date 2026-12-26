@@ -28,7 +28,6 @@ private extension MonitorMetric {
 
 enum HistoryCategory: String, CaseIterable, Identifiable {
     case performance = "Performance", memory = "Memory", temperature = "Temperature"
-    case network = "Network", disk = "Disk", fans = "Fans"
 
     var id: Self { self }
 
@@ -37,9 +36,6 @@ enum HistoryCategory: String, CaseIterable, Identifiable {
         case .performance: .processors
         case .memory: .memory
         case .temperature: .temperature
-        case .network: .network
-        case .disk: .disk
-        case .fans: .fans
         }
     }
 
@@ -47,7 +43,7 @@ enum HistoryCategory: String, CaseIterable, Identifiable {
         switch self {
         case .performance: group.metrics + MonitorGroup.power.metrics
         case .memory: group.metrics + MonitorGroup.virtualMemory.metrics
-        default: group.metrics
+        case .temperature: group.metrics
         }
     }
 }

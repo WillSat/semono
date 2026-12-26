@@ -33,6 +33,11 @@ struct StorageCard: View {
         return scheme == .dark ? .cyan : Color(red: 0.12, green: 0.35, blue: 0.75)
     }
 
+    private var batteryColor: Color {
+        guard mode == .fullColor else { return .primary }
+        return scheme == .dark ? .green : Color(red: 0.08, green: 0.59, blue: 0.28)
+    }
+
     private func text(_ key: String) -> String {
         let bundle = entry.language.flatMap { Bundle.main.path(forResource: $0, ofType: "lproj") }
             .flatMap(Bundle.init(path:)) ?? .main
@@ -82,13 +87,32 @@ struct StorageCard: View {
                     }
                     .frame(height: 44)
                 }
+            case .battery:
+                VStack(alignment: .leading, spacing: 0) {
+                    heading("chart.bar.fill", text("Battery · 24h drain"), batteryColor)
+                    Spacer(minLength: 4)
+                    if let day = entry.battery {
+                        if let drain = day.hourlyDrain {
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text(drain.formatted(.percent.precision(.fractionLength(1))))
+                                    .font(.system(size: 30, weight: .semibold, design: .rounded))
+                                Text(text("/ hour"))
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                            Spacer(minLength: 4)
+                        }
+                        chart(day.hours, color: batteryColor, battery: day)
+                    }
+                }
             case .memory:
                 VStack(alignment: .leading, spacing: 0) {
                     memoryHeading
                     Spacer(minLength: 4)
                     memoryValue
                     Spacer(minLength: 4)
-                    memoryChart
+                    chart(entry.memory.hours, color: memoryColor)
                 }
             case .combined:
                 let gap: CGFloat = entry.diskChange == nil ? 8 : 4
@@ -109,7 +133,7 @@ struct StorageCard: View {
                     Spacer(minLength: 3)
                     HStack(spacing: 9) {
                         memoryValue.fixedSize()
-                        memoryChart
+                        chart(entry.memory.hours, color: memoryColor)
                     }
                 }
             }
@@ -121,11 +145,11 @@ struct StorageCard: View {
     }
 
     private var diskHeading: some View {
-        heading("internaldrive.fill", text("Disk available"), diskColor)
+        heading("internaldrive.fill", text("Disk · Available"), diskColor)
     }
 
     private var memoryHeading: some View {
-        heading("memorychip.fill", text("24h avg. memory"), memoryColor)
+        heading("memorychip.fill", text("Memory · 24h avg."), memoryColor)
     }
 
     private var diskValue: some View {
@@ -156,33 +180,60 @@ struct StorageCard: View {
         Text(percent).font(.system(size: standalone ? 30 : 25, weight: .semibold, design: .rounded))
     }
 
-    private var memoryChart: some View {
-        GeometryReader { proxy in
+    private func chart(_ hours: [Double?], color: Color, battery: BatteryDay? = nil) -> some View {
+        let sessions = battery.map { Array($0.chargingHours.rangeView) } ?? []
+        let markerHeight: CGFloat = sessions.isEmpty ? 0 : 14
+        return GeometryReader { proxy in
             let gap: CGFloat = standalone ? 2 : 1
             let width = max(1, (proxy.size.width - 23 * gap) / 24)
-            HStack(alignment: .bottom, spacing: gap) {
-                ForEach(entry.memory.hours.indices, id: \.self) { i in
-                    if let hour = entry.memory.hours[i] {
-                        Capsule().fill(memoryColor)
-                            .frame(width: width, height: max(2, proxy.size.height * hour))
-                    } else {
-                        Circle().fill(.primary.opacity(0.2))
-                            .frame(width: width, height: width)
+            let height = proxy.size.height - markerHeight
+            ZStack(alignment: .topLeading) {
+                ForEach(sessions, id: \.self) { range in
+                    let span = CGFloat(range.count) * (width + gap) - gap
+                    let x = CGFloat(range.lowerBound) * (width + gap)
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(batteryColor.opacity(0.13))
+                        .frame(width: span + gap, height: height + 5)
+                        .offset(x: x - gap / 2)
+                    chargeMarker(width: span)
+                        .position(x: min(proxy.size.width - 4, max(4, x + span / 2)), y: height + 7)
+                }
+                HStack(alignment: .bottom, spacing: gap) {
+                    ForEach(hours.indices, id: \.self) { i in
+                        if let hour = hours[i] {
+                            Capsule().fill(color)
+                                .frame(width: width, height: max(2, height * hour))
+                        } else {
+                            Circle().fill(.primary.opacity(battery == nil ? 0.2 : 0))
+                                .frame(width: width, height: width)
+                        }
                     }
                 }
+                .frame(height: height, alignment: .bottom)
             }
-            .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .frame(height: standalone ? 44 : 28)
+        .frame(height: battery == nil ? (standalone ? 44 : 28) : 56)
         .widgetAccentable()
         .accessibilityHidden(true)
     }
 
+    private func chargeMarker(width: CGFloat) -> some View {
+        HStack(spacing: 1) {
+            if width >= 12 { Capsule().frame(height: 2.5) }
+            Image(systemName: "bolt.fill").font(.system(size: 10, weight: .bold)).fixedSize()
+            if width >= 12 { Capsule().frame(height: 2.5) }
+        }
+        .foregroundStyle(batteryColor)
+        .frame(width: max(8, width))
+    }
+
     private func heading(_ symbol: String, _ label: String, _ tint: Color) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: symbol).foregroundStyle(tint).widgetAccentable().accessibilityHidden(true)
+            Image(systemName: symbol)
+                .frame(width: 16)
+                .foregroundStyle(tint).widgetAccentable().accessibilityHidden(true)
             Text(label).foregroundStyle(.secondary)
         }
-        .font(.system(size: standalone ? 13 : 12, weight: .semibold, design: .rounded))
+        .font(.system(size: 12, weight: .semibold, design: .rounded))
     }
 }

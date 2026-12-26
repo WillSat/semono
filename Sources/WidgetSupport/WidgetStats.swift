@@ -5,6 +5,7 @@ package enum WidgetKind: String, CaseIterable, Sendable {
     case combined = "Semono.StorageMemory"
     case disk = "Semono.Disk"
     case memory = "Semono.Memory"
+    case battery = "Semono.Battery"
 }
 
 package enum WidgetFiles {
@@ -36,6 +37,57 @@ package struct DiskSpace: Sendable, Equatable {
            let disk = Self(available: available, total: Int64(total)) { return disk }
         guard let free = values.volumeAvailableCapacity else { return nil }
         return Self(available: Int64(free), total: Int64(total))
+    }
+}
+
+struct BatteryLevel: Sendable {
+    let fraction: Double
+    let charging: Bool
+
+    init?(current: Int, maximum: Int, charging: Bool) {
+        guard maximum > 0, (0...maximum).contains(current) else { return nil }
+        fraction = Double(current) / Double(maximum)
+        self.charging = charging
+    }
+}
+
+struct BatteryReading: Sendable {
+    let date: Date
+    let level: BatteryLevel
+}
+
+struct BatteryDay: Sendable {
+    let hours: [Double?]
+    let chargingHours: IndexSet
+    let hourlyDrain: Double?
+
+    /// Derive each timeline entry solely from the system rows available now.
+    static func systemReadings(_ readings: [BatteryReading], at date: Date) -> Self? {
+        let cutoff = date.addingTimeInterval(-86_400)
+        var hourly = [BatteryReading?](repeating: nil, count: 24)
+        var chargingHours = IndexSet()
+        var drop = 0.0
+        var duration: TimeInterval = 0
+        var previous: BatteryReading?
+        for sample in readings.sorted(by: { $0.date < $1.date }) where sample.date > cutoff && sample.date <= date {
+            // Weight by elapsed time, including flat readings. Don't bridge a
+            // charging transition, an unexplained gain or a gap over one hour.
+            if let previous, !previous.level.charging, !sample.level.charging {
+                let elapsed = sample.date.timeIntervalSince(previous.date)
+                let loss = previous.level.fraction - sample.level.fraction
+                if elapsed > 0, elapsed <= 3600, loss >= 0 {
+                    drop += loss
+                    duration += elapsed
+                }
+            }
+            previous = sample
+            let index = 23 - min(23, Int(date.timeIntervalSince(sample.date) / 3600))
+            if sample.level.charging { chargingHours.insert(index) }
+            hourly[index] = sample
+        }
+        guard hourly.contains(where: { $0 != nil }) else { return nil }
+        return Self(hours: hourly.map { $0?.level.fraction }, chargingHours: chargingHours,
+                    hourlyDrain: duration > 0 ? drop * 3600 / duration : nil)
     }
 }
 
@@ -101,12 +153,13 @@ package struct WidgetHistory: Codable, Sendable {
     package init() {}
 
     /// WidgetKit can request a timeline or a snapshot with the displays off.
-    /// In that case reuse the last disk value and leave the memory gap intact.
+    /// In that case reuse saved values and leave gaps intact.
     mutating func refresh(at date: Date, record: Bool, displayAwake: Bool, kind: WidgetKind = .combined,
                           calendar: Calendar = .current,
                           readDisk: () -> DiskSpace? = DiskSpace.startupVolume,
                           readMemory: () -> Double? = { MemoryReader.read()?.fraction })
         -> (disk: DiskSpace?, change: Int64?, needsSave: Bool) {
+        guard kind != .battery else { return (nil, nil, false) }
         guard displayAwake else {
             let cached = kind == .memory ? nil : disks.last(where: { $0.date <= date })?.space
             return (cached, nil, false)

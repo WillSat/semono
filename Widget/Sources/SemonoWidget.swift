@@ -6,6 +6,7 @@ struct StorageEntry: TimelineEntry, Sendable {
     let disk: DiskSpace?
     let diskChange: Int64?
     let memory: MemoryDay
+    let battery: BatteryDay?
     let language: String?
 
     static var example: Self {
@@ -14,7 +15,8 @@ struct StorageEntry: TimelineEntry, Sendable {
                                 0.48, 0.54, 0.56, 0.71, 0.77, 0.65, 0.58, 0.57]
         return Self(date: .now, disk: DiskSpace(available: 186_000_000_000, total: 494_000_000_000),
                     diskChange: -3_200_000_000,
-                    memory: MemoryDay(average: 0.52, hours: hours, count: 1440), language: nil)
+                    memory: MemoryDay(average: 0.52, hours: hours, count: 1440),
+                    battery: nil, language: nil)
     }
 }
 
@@ -27,7 +29,7 @@ struct StorageProvider: TimelineProvider {
     func placeholder(in context: Context) -> StorageEntry { .example }
 
     func getSnapshot(in context: Context, completion: @escaping @Sendable (StorageEntry) -> Void) {
-        completion(context.isPreview ? .example : current(record: false))
+        completion(context.isPreview && kind != .battery ? .example : current(record: false))
     }
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<StorageEntry>) -> Void) {
@@ -37,6 +39,17 @@ struct StorageProvider: TimelineProvider {
 
     private func current(record: Bool) -> StorageEntry {
         let host = WidgetHistory.load(from: WidgetFiles.sharedHistory)
+        if kind == .battery {
+            let now = Date()
+            #if SEMONO_POWERLOG
+            let day = BatteryDay.systemReadings(PowerlogBattery.readings(at: now), at: now)
+            #else
+            let day: BatteryDay? = nil
+            #endif
+            return StorageEntry(date: now, disk: nil, diskChange: nil,
+                                memory: MemoryDay(average: nil, hours: [], count: 0),
+                                battery: day, language: host.language)
+        }
         let file = URL.applicationSupportDirectory.appendingPathComponent("widget-samples-v1.plist")
         return Self.historyLock.withLock {
             let now = Date()
@@ -44,7 +57,8 @@ struct StorageProvider: TimelineProvider {
             let sample = local.refresh(at: now, record: record, displayAwake: DisplayState.displayIsAwake(), kind: kind)
             if sample.needsSave { try? local.save(to: file) }
             return StorageEntry(date: now, disk: sample.disk, diskChange: sample.change,
-                                memory: host.summary(at: now, fallback: local), language: host.language)
+                                memory: host.summary(at: now, fallback: local), battery: nil,
+                                language: host.language)
         }
     }
 }
@@ -55,6 +69,9 @@ struct SemonoWidgets: WidgetBundle {
         SemonoWidget()
         DiskWidget()
         MemoryWidget()
+        #if SEMONO_POWERLOG
+        BatteryWidget()
+        #endif
     }
 }
 
@@ -89,5 +106,13 @@ struct MemoryWidget: Widget {
         configuration(for: .memory)
             .configurationDisplayName("Memory")
             .description("Average memory use and hourly readings over the last 24 hours.")
+    }
+}
+
+struct BatteryWidget: Widget {
+    var body: some WidgetConfiguration {
+        configuration(for: .battery)
+            .configurationDisplayName("Battery")
+            .description("Average hourly drain while not charging and battery levels over the last 24 hours.")
     }
 }
