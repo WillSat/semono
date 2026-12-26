@@ -69,7 +69,9 @@ Averages use the original sample counts.
 
 The history page uses existing HUD and menu bar readings. It never requests
 extra sensors. The live monitor requests additional readings while visible.
-Display sleep pauses sampling. Semono submits changes at 10-minute boundaries
+Sampling pauses while all displays sleep, even when Semono launches or
+macOS wakes for background tasks. An active external display keeps sampling
+running with the lid closed. Semono submits changes at 10-minute boundaries
 and saves pending data on sleep, normal quit or disabling history. A crash can
 lose pending readings. Old rows expire from queries immediately and are removed
 on the next weekly cleanup during a write. Turning history off stops recording

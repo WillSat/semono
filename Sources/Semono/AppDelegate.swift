@@ -3,6 +3,46 @@ import SwiftUI
 import Combine
 import os
 
+/// A login item can start during DarkWake, after the display sleep notification.
+/// Probe on launch and system wake only, never on the sampling timer.
+struct SamplingSleepState {
+    private let hasAwakeDisplay: () -> Bool
+    private var screensAsleep: Bool
+    private var systemAsleep = false
+    var suspended: Bool { screensAsleep || systemAsleep }
+
+    init(hasAwakeDisplay: @escaping () -> Bool = SamplingSleepState.displayIsAwake) {
+        self.hasAwakeDisplay = hasAwakeDisplay
+        screensAsleep = !hasAwakeDisplay()
+    }
+
+    mutating func receive(_ name: Notification.Name) {
+        switch name {
+        case NSWorkspace.screensDidSleepNotification: screensAsleep = true
+        case NSWorkspace.screensDidWakeNotification: screensAsleep = false
+        case NSWorkspace.willSleepNotification: systemAsleep = true
+        case NSWorkspace.didWakeNotification:
+            systemAsleep = false
+            screensAsleep = !hasAwakeDisplay()
+        default: break
+        }
+    }
+
+    private static func displayIsAwake() -> Bool {
+        // An external display can remain active with the lid closed.
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success else {
+            return CGDisplayIsActive(CGMainDisplayID()) != 0
+        }
+        guard count > 0 else { return false }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &displays, &count) == .success else {
+            return CGDisplayIsActive(CGMainDisplayID()) != 0
+        }
+        return displays.prefix(Int(count)).contains { CGDisplayIsAsleep($0) == 0 }
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let alerts = SystemAlerts()
@@ -11,8 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var hud = HUDWindowController(metrics: metrics)
     private lazy var statusBar = StatusBarController(metrics: metrics)
     private var cancellables = Set<AnyCancellable>()
-    private var screensAsleep = false
-    private var systemAsleep = false
+    private lazy var sleepState = SamplingSleepState()
     private var wakeObservers: [NSObjectProtocol] = []
     private static let firstRunGuideKey = "hasShownFirstRunGuide"
 
@@ -38,14 +77,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         metrics.onMemorySample = { [weak self] in self?.widgetRecorder?.record($0, at: $1) }
         metrics.onPowerSample = { [weak self] in self?.alerts.observePower($0, interval: $1) }
         metrics.onMonitorChange = { [weak self] in self?.updateSampling() }
-        statusBar.onVisibilityChange = { [weak self] in self?.updateSampling() }
         statusBar.onOpenSettings = { SettingsStore.shared.syncLoginItemState() }
         statusBar.start()
+        startWakeObservation()
+        statusBar.onVisibilityChange = { [weak self] in self?.updateSampling() }
         ScreenCornerOverlayController.shared.start()
         hud.onVisibilityChange = { [weak self] in self?.updateSampling() }
         hud.start()
         updateSampling()
-        startWakeObservation()
         SettingsStore.shared.syncLoginItemState()
         showFirstRunGuideIfNeeded()
         observeSettings()
@@ -148,20 +187,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification]
         wakeObservers = events.map { name in
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.sleepStateChanged(name) }
+                MainActor.assumeIsolated {
+                    self?.sleepState.receive(name)
+                    self?.applySleepState()
+                }
             }
         }
+        applySleepState()
     }
 
-    private func sleepStateChanged(_ name: Notification.Name) {
-        switch name {
-        case NSWorkspace.screensDidSleepNotification: screensAsleep = true
-        case NSWorkspace.screensDidWakeNotification: screensAsleep = false
-        case NSWorkspace.willSleepNotification: systemAsleep = true
-        case NSWorkspace.didWakeNotification: systemAsleep = false
-        default: return
-        }
-        let suspended = screensAsleep || systemAsleep
+    private func applySleepState() {
+        let suspended = sleepState.suspended
         guard suspended != metrics.suspended else { return }
         statusBar.lidReminders.setSuspended(suspended)
         PointerMonitor.shared.suspended = suspended
@@ -203,7 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateSampling() {
         let demand = SamplingDemand.current()
         let visible = hud.isDisplayed
-        let needsProbe = !screensAsleep && !systemAsleep &&
+        let needsProbe = !sleepState.suspended &&
             StatusBarVisibility.affectsSampling(hudVisible: visible, demand: demand,
                                                 monitorVisible: metrics.monitorVisible)
         let barVisible = statusBar.visibilityForSampling(needsProbe: needsProbe)

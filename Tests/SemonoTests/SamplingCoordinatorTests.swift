@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import Testing
@@ -174,6 +175,56 @@ struct SamplingCoordinatorTests {
         #expect(await log.calls.last == temperatureOnly)
         #expect(loop.snapshot.networkType == "WiFi")
         #expect(loop.snapshot.cpuUsage == 0.54)
+    }
+
+    @Test func launchDuringDarkWakeLeavesHistoryEmptyUntilDisplayWakes() async throws {
+        var state = SamplingSleepState(hasAwakeDisplay: { false })
+        let log = ReadLog()
+        let loop = SamplingCoordinator(shutdown: {}) { _, flags in
+            await log.record(flags)
+            return .init(cpuUsage: 0.42)
+        }
+        defer { loop.stop() }
+        loop.setSuspended(state.suspended)
+        loop.configure(scope: .statusBarOnly, demand: cpu, interval: 0.1)
+        #expect(loop.suspended)
+        for event in [NSWorkspace.didWakeNotification, NSWorkspace.willSleepNotification,
+                      NSWorkspace.didWakeNotification] {
+            state.receive(event)
+            loop.setSuspended(state.suspended)
+            #expect(loop.suspended)
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(await log.calls.isEmpty)
+        #expect(loop.history[.cpu].samples(endingAt: Date().timeIntervalSince1970, duration: 60).isEmpty)
+
+        state.receive(NSWorkspace.screensDidWakeNotification)
+        loop.setSuspended(state.suspended)
+        try await waitFor { loop.history[.cpu].current == 42 }
+    }
+
+    @Test func systemWakeRechecksDisplaysEvenWithoutDisplaySleepNotification() {
+        var awake = true
+        var state = SamplingSleepState(hasAwakeDisplay: { awake })
+        #expect(!state.suspended)
+        state.receive(NSWorkspace.willSleepNotification)
+        awake = false
+        state.receive(NSWorkspace.didWakeNotification)
+        #expect(state.suspended)
+        awake = true
+        state.receive(NSWorkspace.didWakeNotification)
+        #expect(!state.suspended)
+    }
+
+    @Test func displayWakeBeforeSystemWakeWaitsForBoth() {
+        var state = SamplingSleepState(hasAwakeDisplay: { true })
+        state.receive(NSWorkspace.screensDidSleepNotification)
+        #expect(state.suspended)
+        state.receive(NSWorkspace.willSleepNotification)
+        state.receive(NSWorkspace.screensDidWakeNotification)
+        #expect(state.suspended)
+        state.receive(NSWorkspace.didWakeNotification)
+        #expect(!state.suspended)
     }
 
     @Test func displaySleepStopsToolsAndRestoresCurrentDemand() async throws {
