@@ -6,6 +6,11 @@ import Testing
 struct WidgetStatsTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @Test func widgetRefreshFollowsLowPowerMode() {
+        #expect(WidgetRefresh.interval(lowPower: false) == 600)
+        #expect(WidgetRefresh.interval(lowPower: true) == 1800)
+    }
+
     @Test func excludesExpiredFutureAndInvalidMeasurements() throws {
         var history = WidgetHistory()
         history.record(0.9, at: now.addingTimeInterval(-86_400))

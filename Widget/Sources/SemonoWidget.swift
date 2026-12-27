@@ -34,7 +34,8 @@ struct StorageProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<StorageEntry>) -> Void) {
         let entry = current(record: true)
-        completion(Timeline(entries: [entry], policy: .after(entry.date.addingTimeInterval(1800))))
+        let interval = WidgetRefresh.interval(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+        completion(Timeline(entries: [entry], policy: .after(entry.date.addingTimeInterval(interval))))
     }
 
     private func current(record: Bool) -> StorageEntry {
@@ -56,8 +57,10 @@ struct StorageProvider: TimelineProvider {
             var local = WidgetHistory.load(from: file)
             let sample = local.refresh(at: now, record: record, displayAwake: DisplayState.displayIsAwake(), kind: kind)
             if sample.needsSave { try? local.save(to: file) }
+            let archive = kind == .memory || kind == .combined ? WidgetMemoryArchive.summary(at: now) : nil
+            let memory = archive ?? host.summary(at: now, fallback: local)
             return StorageEntry(date: now, disk: sample.disk, diskChange: sample.change,
-                                memory: host.summary(at: now, fallback: local), battery: nil,
+                                memory: memory, battery: nil,
                                 language: host.language)
         }
     }

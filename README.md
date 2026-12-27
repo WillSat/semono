@@ -107,11 +107,17 @@ with the newest hour on the right. A dim dot marks an hour without data.
 Click the widget to open Data Monitor.
 
 The disk and memory widgets skip sampling while all displays sleep. They keep
-local history across launches. Memory averages include only sampled minutes.
-Each widget requests a refresh every 30 minutes. macOS schedules the actual updates.
-With an Apple signing identity, the app also shares up to one reading per
-minute whenever it collects memory data. Ad-hoc builds use only the memory
-readings the widget collects on its own timeline.
+local history across launches. With Historical Statistics enabled, Memory and
+Storage & Memory use the last 24 hours of saved 10-minute memory summaries,
+including on first addition. Each summary contributes its sample count and
+total to the average and to the hour of its last reading. The extension has
+read-only access to the history database, its WAL and SHM files and an
+enablement marker. It queries only memory summaries. When history is off,
+empty or unreadable, the widgets use their own readings.
+Widgets request a refresh every 10 minutes, or every 30 minutes in Low Power Mode.
+This works with ad-hoc signing. macOS schedules the actual updates.
+With an Apple signing identity, the app can also share up to one memory
+reading per minute via the App Group for the fallback history.
 
 ### Alerts
 

@@ -4,5 +4,12 @@
 <dict>
     <key>com.apple.security.app-sandbox</key>
     <true/>
+    <key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+    <array>
+        <string>/Library/Application Support/com.semono.app/widget-history-enabled</string>
+        <string>/Library/Application Support/com.semono.app/history-v1.sqlite</string>
+        <string>/Library/Application Support/com.semono.app/history-v1.sqlite-wal</string>
+        <string>/Library/Application Support/com.semono.app/history-v1.sqlite-shm</string>
+    </array>
 </dict>
 </plist>

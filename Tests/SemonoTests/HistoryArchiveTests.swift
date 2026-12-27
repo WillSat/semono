@@ -2,6 +2,7 @@ import Foundation
 import SQLite3
 import Testing
 @testable import Semono
+@testable import WidgetSupport
 
 struct HistoryArchiveTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -12,6 +13,28 @@ struct HistoryArchiveTests {
         var b = MonitorBucket()
         b.add(value, time: date.timeIntervalSince1970, segment: 0)
         return HistoryRecord(metric: metric, bucket: b)
+    }
+
+    @Test func widgetReadsWeightedMemoryFromLiveArchive() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = HistoryDatabase(url: url)
+        defer { database.close() }
+        func read() -> MemoryDay? { WidgetMemoryArchive.summary(at: now, path: url.path) }
+        #expect(read() == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        try database.save([record(now, 99), record(now.addingTimeInterval(-86400), 99, metric: .memory),
+                           record(now.addingTimeInterval(600), 99, metric: .memory)], at: now)
+        #expect(read() == nil)
+        try database.save([record(now.addingTimeInterval(-4000), 20, metric: .memory),
+                           record(now.addingTimeInterval(-900), 60, metric: .memory),
+                           record(now.addingTimeInterval(-20), 80, metric: .memory),
+                           record(now.addingTimeInterval(-10), 80, metric: .memory)], at: now)
+        let day = try #require(read())
+        #expect(day.count == 4)
+        #expect(abs((day.average ?? 0) - 0.6) < 0.000001)
+        #expect(day.hours[22] == 0.2)
+        #expect(abs((day.hours[23] ?? 0) - 2.2 / 3) < 0.000001)
+        #expect(day.hours.compactMap { $0 }.count == 2)
     }
 
     @MainActor

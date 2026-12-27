@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import WidgetSupport
+import WidgetKit
 import Combine
 import os
 
@@ -59,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pruneLegacyDefaults()
         registerFont()
         alerts.configure()
-        metrics.history.setPersistence(SettingsStore.shared.saveMonitorHistory)
+        syncHistoryPreference()
         widgetRecorder?.setLanguage(SettingsStore.shared.appLanguage)
         metrics.onMemorySample = { [weak self] in self?.widgetRecorder?.record($0, at: $1) }
         metrics.onPowerSample = { [weak self] in self?.alerts.observePower($0, interval: $1) }
@@ -205,7 +206,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wakeObservers.removeAll()
     }
 
+    // The archive survives opt-out. Share only the enabled bit, never the app preferences.
+    private var historyPreference: Bool?
+
+    private func syncHistoryPreference() {
+        let enabled = SettingsStore.shared.saveMonitorHistory
+        guard historyPreference != enabled else { return }
+        metrics.history.setPersistence(enabled)
+        let folder = URL.applicationSupportDirectory.appending(path: "com.semono.app")
+        let marker = folder.appending(path: WidgetMemoryArchive.marker)
+        do {
+            if enabled {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try Data().write(to: marker, options: .atomic)
+            } else if FileManager.default.fileExists(atPath: marker.path) {
+                try FileManager.default.removeItem(at: marker)
+            }
+            historyPreference = enabled
+            for kind in [WidgetKind.memory, .combined] {
+                WidgetCenter.shared.reloadTimelines(ofKind: kind.rawValue)
+            }
+        } catch {
+            Logger(subsystem: "com.semono.app", category: "history").error("Cannot update widget history preference: \(error)")
+        }
+    }
+
     private func observeSettings() {
+        NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: RunLoop.main)
+            .sink { _ in WidgetCenter.shared.reloadAllTimelines() }
+            .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.settingsDidChange() }
@@ -215,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The one path through which a defaults write reaches the live window,
     /// the status item and the sampling loop.
     private func settingsDidChange() {
-        metrics.history.setPersistence(SettingsStore.shared.saveMonitorHistory)
+        syncHistoryPreference()
         widgetRecorder?.setLanguage(SettingsStore.shared.appLanguage)
         alerts.configure()
         statusBar.settingsDidChange()
