@@ -4,11 +4,16 @@ import SwiftUI
 /// sampler or writes to the user's display preferences.
 struct GuideHUD: NSViewRepresentable {
     let columns: [HUDColumn]
-    var blocks = false
+    var blocks = SettingsStore.Defaults.useBlockDisplay
+    var palette: HUDPalette = .classic
+    var opacity = SettingsStore.Defaults.backgroundOpacity
+    var fontName = SettingsStore.Defaults.fontName
+    var scale: CGFloat = 1.5
+    var continuousColors = true
 
     private var style: HUDStyle {
-        HUDStyle(columns: columns, light: false, opacity: 1, fontName: "DepartureMono-Regular",
-                 scale: 1.5, blocks: blocks)
+        HUDStyle(columns: columns, palette: palette, opacity: opacity, fontName: fontName,
+                 scale: scale, blocks: blocks, continuousColors: continuousColors)
     }
 
     func makeNSView(context: Context) -> HUDView {

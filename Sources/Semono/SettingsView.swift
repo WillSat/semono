@@ -318,38 +318,37 @@ struct SettingsView: View {
     }
 
     private var appearancePage: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SettingsCard(title: t("Style"), icon: "circle.lefthalf.filled") {
-                SettingsRow(
-                    title: t("Theme"),
-                    description: t("Dark HUD, or a white background with dark text.")
-                ) {
-                    Picker("", selection: $settings.hudTheme) {
-                        ForEach(HUDTheme.allCases) { theme in
-                            Text(t(theme.titleKey)).tag(theme.rawValue)
+        VStack(alignment: .leading, spacing: 14) {
+            GuideHUD(columns: [.compute, .memory, .network], blocks: settings.useBlockDisplay,
+                     palette: settings.hudPalette, opacity: settings.backgroundOpacity,
+                     fontName: settings.fontName, scale: 1.5 + settings.fontScale / 10,
+                     continuousColors: settings.useContinuousColors)
+                .fixedSize()
+                .frame(maxWidth: .infinity, minHeight: 124)
+                .background {
+                    Canvas { context, size in
+                        let side: CGFloat = 10
+                        var tiles = Path()
+                        for row in 0..<Int(ceil(size.height / side)) {
+                            let start = CGFloat(row % 2) * side
+                            for x in stride(from: start, to: size.width, by: 2 * side) {
+                                tiles.addRect(CGRect(x: x, y: CGFloat(row) * side, width: side, height: side))
+                            }
                         }
+                        context.fill(tiles, with: .color(.primary.opacity(0.045)))
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
+                    .background(.primary.opacity(0.05))
+                    .background(Color(nsColor: .controlBackgroundColor))
+                    .clipShape(.rect(cornerRadius: 14))
                 }
-            }
 
-            SettingsCard(title: t("Background"), icon: "rectangle.inset.filled") {
-                SettingsRow(
-                    title: t("Background Opacity"),
-                    description: t("Opacity of the HUD background.")
-                ) {
-                    HStack(spacing: 10) {
-                        Slider(value: $settings.backgroundOpacity, in: 0.0...1.0, step: 0.05)
-                            .frame(width: 190)
-                        Text("\(MetricFormat.percent(settings.backgroundOpacity))%")
-                            .font(.system(.callout, design: .monospaced))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, alignment: .trailing)
+            SettingsCard(title: t("Gradient Palette"), icon: "paintpalette") {
+                HStack(spacing: 10) {
+                    ForEach(HUDPalette.allCases, id: \.self) { palette in
+                        paletteButton(palette)
                     }
                 }
+                Divider()
                 SettingsToggleRow(
                     title: t("Continuous Color Scale"),
                     description: t("Blend HUD colors between the five levels as readings change."),
@@ -357,28 +356,26 @@ struct SettingsView: View {
                 )
                 SettingsToggleRow(
                     title: t("Block Display"),
-                    description: t("Draw percentage metrics as block bars instead of digits."),
+                    description: t("Show percentages and Wi-Fi strength as bars."),
                     isOn: $settings.useBlockDisplay
                 )
             }
 
-            SettingsCard(title: t("Typography"), icon: "textformat") {
+            SettingsCard(title: t("Font & Background"), icon: "slider.horizontal.3") {
                 SettingsRow(
-                    title: t("Font"),
-                    description: t("Fixed-pitch face used by the HUD.")
+                    title: t("Font")
                 ) {
-                    Picker("", selection: $settings.fontName) {
+                    Picker(t("Font"), selection: $settings.fontName) {
                         ForEach(settings.availableFonts, id: \.name) { font in
                             Text(font.label).tag(font.name)
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 208)
+                    .frame(width: 244)
                     .onAppear { settings.loadAvailableFontsIfNeeded() }
                 }
                 SettingsRow(
-                    title: t("Font Scale"),
-                    description: t("Adjust the HUD type size without changing its layout.")
+                    title: t("Font Scale")
                 ) {
                     HStack(spacing: 10) {
                         Slider(value: $settings.fontScale, in: -5...10, step: 1)
@@ -390,8 +387,67 @@ struct SettingsView: View {
                             .frame(width: 44, alignment: .trailing)
                     }
                 }
+                SettingsRow(
+                    title: t("Background Opacity")
+                ) {
+                    HStack(spacing: 10) {
+                        Slider(value: $settings.backgroundOpacity, in: 0.0...1.0, step: 0.05)
+                            .frame(width: 190)
+                        Text("\(MetricFormat.percent(settings.backgroundOpacity))%")
+                            .font(.system(.callout, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, alignment: .trailing)
+                    }
+                }
             }
+
         }
+    }
+
+    private func paletteButton(_ palette: HUDPalette) -> some View {
+        let selected = settings.hudPalette == palette
+        return Button {
+            settings.hudPalette = palette
+        } label: {
+            VStack(spacing: 8) {
+                Group {
+                    if settings.useContinuousColors {
+                        LinearGradient(colors: palette.stops.map { Color(nsColor: $0) },
+                                       startPoint: .leading, endPoint: .trailing)
+                    } else {
+                        HStack(spacing: 1) {
+                            ForEach(0..<5) { level in
+                                Color(nsColor: ColorScale.hudColor(index: level * 25, palette: palette))
+                            }
+                        }
+                    }
+                }
+                .frame(height: 18)
+                .clipShape(.rect(cornerRadius: 5))
+                HStack(spacing: 4) {
+                    Text(t(palette.titleKey))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Spacer(minLength: 0)
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.5))
+                        .accessibilityHidden(true)
+                }
+                .font(.callout.weight(.medium))
+            }
+            .padding(9)
+            .background(selected ? Color.accentColor.opacity(0.08) : Color.primary.opacity(0.035),
+                        in: .rect(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.18),
+                                  lineWidth: selected ? 1.5 : 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var columnsPage: some View {

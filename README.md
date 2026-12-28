@@ -5,7 +5,7 @@ It runs on Apple Silicon Macs with macOS 26 or later.
 
 [Download the latest release](https://github.com/WillSat/semono/releases/latest) · [Install](#install) · [Build from source](#build)
 
-![Default dark HUD showing compute, CPU and GPU temperatures, battery temperature, memory and Wi-Fi activity](docs/images/semono-hero.png)
+![Numeric HUD example showing compute, CPU and GPU temperatures, battery temperature, memory and Wi-Fi activity](docs/images/semono-hero.png)
 
 The default HUD fits four columns into **232 × 43 points**. In the example above,
 the CPU is at 32% load and 42 °C. The network column shows Wi-Fi signal strength
@@ -16,18 +16,16 @@ in dBm, followed by upload (↑) and download (↓) speeds.
 - **Settings → HUD** controls corner placement, horizontal and vertical margins, full-screen visibility and refresh timing.
 - **Settings → HUD → Displays** lists connected displays by name and size. Choose one or more, or turn on **Follow Pointer** to move a single HUD between displays. The primary display is the default. A disconnected display keeps its selection. If all selected displays disconnect, the HUD waits for one to return. Every HUD shares the same sampler.
 - **Settings → Columns** lets you hide individual columns or add Fans and Storage. Storage shows disk reads (DR), writes (DW) and thermal pressure (THM).
-- **Settings → Appearance** controls the theme, opacity, font and scale. Choose Departure Mono, one of four SF Mono weights or another installed fixed-pitch font.
+- **Settings → Appearance** controls the palette, opacity, font and scale. Choose PT Mono Bold, Departure Mono, one of four SF Mono weights or another installed fixed-pitch font.
 
-![Six-column HUD examples with dark block bars in Departure Mono and light continuous colors in SF Mono Medium](docs/images/semono-promo-en.png)
+New installations use PT Mono Bold at the standard size, a dark background at
+75% opacity and the Classic palette. If PT Mono Bold is unavailable, the HUD
+uses the system monospaced font. The preview shows sample readings.
 
-Both examples show the same readings with all six columns enabled.
-**Block Display** replaces percentages with bars. **Continuous Color Scale**
-blends the five colors as readings change. You can enable either option
-independently. Both are off by default.
-
-New installations use the dark theme. Labels and arrows stay neutral in both
-themes. Values update without animation, and the HUD reuses cached images
-when a reading repeats.
+- **Continuous Color Scale** is on by default. Choose Classic, Vaporwave,
+  White → Red or Blue → Yellow. Turn it off for five discrete colors.
+- **Block Display** is on by default. Stronger Wi-Fi fills more blocks.
+  Turn it off to see percentages and Wi-Fi signal strength in dBm.
 
 ## Menu bar and tools
 

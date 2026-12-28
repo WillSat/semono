@@ -23,7 +23,7 @@ private enum GuideTopic: String, CaseIterable, Identifiable {
 struct UserGuideView: View {
     @ObservedObject private var locale = LocaleManager.shared
     @State private var topic: GuideTopic = .start
-    @State private var blocks = false
+    @State private var blocks = SettingsStore.Defaults.useBlockDisplay
 
     private func t(_ key: String) -> String { locale.localized(key) }
 
@@ -223,7 +223,7 @@ private extension SettingsSection {
     var guideText: String {
         switch self {
         case .hud: "Choose one or more displays or follow the pointer. Set the corner, margins and refresh interval."
-        case .appearance: "Change the theme, opacity, font and size. Use blocks for percentages or blend colors as readings change."
+        case .appearance: "Change the palette, opacity, font and size. Use blocks for percentages or blend colors as readings change."
         case .columns: "Start with the four default columns. Add Fans or Storage, or hide columns to make the HUD narrower."
         case .menuBar: "Pin one reading or choose Icon Only. Hide the HUD and close the monitors to pause sampling in Icon Only mode."
         case .general, .monitoring, .maintenance: subtitleKey

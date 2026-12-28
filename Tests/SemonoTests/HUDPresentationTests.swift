@@ -3,7 +3,7 @@ import Testing
 @testable import Semono
 
 struct HUDPresentationTests {
-    private let style = HUDStyle(columns: [.compute, .temperature, .memory, .network], light: false,
+    private let style = HUDStyle(columns: [.compute, .temperature, .memory, .network], palette: .classic,
                                  opacity: 0.95, fontName: "DepartureMono-Regular", scale: 1, blocks: false)
     private let sample = Sampler.Sample(
         gpuUsage: 0.08, cpuUsage: 0.32, memoryUsage: 0.68, powerUsage: 8.4,
@@ -31,21 +31,47 @@ struct HUDPresentationTests {
         #expect(!HUDColumn.temperature.changed(from: sample, to: jitter))
     }
 
+    @Test func wifiBarsShowStrengthAndPreserveRSSI() {
+        var frame = sample
+        for (signal, count) in [(-25, 10), (-30, 10), (-46, 8), (-60, 5), (-90, 0), (-99, 0)] {
+            frame.wifiRSSI = signal
+            let bars = HUDColumn.network.readings(frame, blocks: true)
+            let digits = HUDColumn.network.readings(frame, blocks: false)
+            #expect(bars[0].segments == count)
+            #expect(bars[0].value == String(signal))
+            #expect(bars[0].tint == digits[0].tint)
+            #expect(digits[0].segments == nil)
+            #expect(bars.dropFirst() == digits.dropFirst())
+        }
+        for missing in [nil, 0] as [Int?] {
+            frame.wifiRSSI = missing
+            #expect(HUDColumn.network.readings(frame, blocks: true)[0] == HUDReading("WiFi", nil))
+        }
+        frame.networkType = "Ethernet"
+        frame.wifiRSSI = -50
+        #expect(HUDColumn.network.readings(frame, blocks: true)[0].segments == nil)
+    }
+
     @Test func colorScalePreservesBandsAndInterpolatesWhenEnabled() {
         for blocks in [false, true] {
-            let bands = HUDColumn.compute.readings(sample, blocks: blocks)
+            let bands = HUDColumn.compute.readings(sample, blocks: blocks, continuousColors: false)
             let gradient = HUDColumn.compute.readings(sample, blocks: blocks, continuousColors: true)
             #expect(bands[0].tint == .heat(25))
             #expect(gradient[0].tint == .heat(32))
             #expect(bands[0].segments == gradient[0].segments)
             #expect(bands[2] == gradient[2])
         }
-        for light in [false, true] {
-            let a = ColorScale.hudColor(index: 25, light: light)
-            let b = ColorScale.hudColor(index: 50, light: light)
-            let mid = ColorScale.hudColor(index: 32, light: light)
+        for palette in HUDPalette.allCases {
+            let a = ColorScale.hudColor(index: 25, palette: palette)
+            let b = ColorScale.hudColor(index: 50, palette: palette)
+            let mid = ColorScale.hudColor(index: 32, palette: palette)
             #expect(mid != a && mid != b)
-            #expect(mid == NSColor.lerp(a, b, 7.0 / 25))
+            let expected = NSColor.lerp(a, b, 7.0 / 25)
+            #expect(abs(mid.redComponent - expected.redComponent) < 0.00001)
+            #expect(abs(mid.greenComponent - expected.greenComponent) < 0.00001)
+            #expect(abs(mid.blueComponent - expected.blueComponent) < 0.00001)
+            #expect(ColorScale.hudColor(index: -1, palette: palette) == palette.stops.first)
+            #expect(ColorScale.hudColor(index: 101, palette: palette) == palette.stops.last)
         }
     }
 
@@ -104,7 +130,7 @@ struct HUDPresentationTests {
         #expect(layers.allSatisfy { $0.animationKeys()?.isEmpty ?? true })
     }
 
-    @MainActor @Test func readingCacheIsBoundedAndClearedOnThemeChanges() throws {
+    @MainActor @Test func readingCacheIsBoundedAndClearedOnPaletteChanges() throws {
         var config = style
         config.columns = [.compute]
         let view = HUDView(style: config)
@@ -126,7 +152,7 @@ struct HUDPresentationTests {
         let refreshed = firstValue.contents as AnyObject
         let evicted = refreshed !== original
         #expect(evicted)
-        config.light = true
+        config.palette = .vaporwave
         view.configure(config)
         let themedLayer = try #require(panel.sublayers?.first)
         let themed = themedLayer.contents as AnyObject
@@ -155,7 +181,7 @@ struct HUDPresentationTests {
         CTFontManagerRegisterFontsForURL(source as CFURL, .process, nil)
         for i in 0...11 {
             var config = style
-            config.light = i % 2 == 1
+            config.palette = HUDPalette.allCases[i % HUDPalette.allCases.count]
             if i >= 2 { config.columns = HUDColumn.allCases }
             config.blocks = i == 2 || i == 3
             config.continuousColors = i >= 6

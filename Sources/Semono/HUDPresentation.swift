@@ -69,7 +69,7 @@ enum HUDColumn: CaseIterable {
         }
     }
 
-    func readings(_ sample: Sampler.Sample, blocks: Bool, continuousColors: Bool = false) -> [HUDReading] {
+    func readings(_ sample: Sampler.Sample, blocks: Bool, continuousColors: Bool = true) -> [HUDReading] {
         func heat(_ fraction: Double) -> HUDReading.Tint {
             if continuousColors {
                 return .heat(MetricFormat.percent(fraction))
@@ -127,9 +127,15 @@ enum HUDColumn: CaseIterable {
         case .network:
             let link: HUDReading
             if sample.networkType == "WiFi" {
-                let signal = sample.wifiRSSI
-                link = HUDReading("WiFi", signal.map(String.init),
-                                  tint: heat(ColorScale.normalizedRSSI(signal ?? 0)))
+                // RSSI heat measures loss. A stronger signal fills more bars.
+                if let signal = sample.wifiRSSI, signal < 0 {
+                    let loss = ColorScale.normalizedRSSI(signal)
+                    let strength = MetricFormat.percent(1 - loss)
+                    link = HUDReading("WiFi", String(signal), tint: heat(loss),
+                                      segments: blocks ? (strength + 9) / 10 : nil)
+                } else {
+                    link = HUDReading("WiFi", nil)
+                }
             } else {
                 link = HUDReading("", sample.networkType, tint: .muted)
             }
@@ -144,12 +150,12 @@ enum HUDColumn: CaseIterable {
 
 struct HUDStyle: Equatable {
     var columns: [HUDColumn]
-    var light: Bool
+    var palette: HUDPalette
     var opacity: Double
     var fontName: String
     var scale: CGFloat
     var blocks: Bool
-    var continuousColors = false
+    var continuousColors = true
 
     @MainActor static func current() -> Self {
         let s = SettingsStore.shared
@@ -160,7 +166,7 @@ struct HUDStyle: Equatable {
         if s.showMemoryColumn { columns.append(.memory) }
         if s.showStorageColumn { columns.append(.storage) }
         if s.showNetworkColumn { columns.append(.network) }
-        return Self(columns: columns, light: s.hudTheme == HUDTheme.light.rawValue,
+        return Self(columns: columns, palette: s.hudPalette,
                     opacity: s.backgroundOpacity, fontName: s.fontName,
                     scale: max(0.5, min(2, 1 + s.fontScale / 10)), blocks: s.useBlockDisplay,
                     continuousColors: s.useContinuousColors)

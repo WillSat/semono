@@ -45,8 +45,8 @@ final class SettingsStore: ObservableObject {
     enum Defaults {
         static let refreshInterval = 2
         static let launchAtLogin = true
-        static let backgroundOpacity = 0.9
-        static let hudTheme = HUDTheme.dark.rawValue
+        static let backgroundOpacity = 0.75
+        static let hudPalette = HUDPalette.classic
         static let hudCorner = HUDPosition.bottomRight.rawValue
         static let hudMarginHorizontal: Double = 0
         static let hudMarginVertical: Double = 0
@@ -59,7 +59,7 @@ final class SettingsStore: ObservableObject {
         static let showHUD = true
         static let showInFullscreen = false
         static let hideHUDNearPointer = false
-        static let fontName = "DepartureMono-Regular"
+        static let fontName = "PTMono-Bold"
         static let fontScale: Double = 0
         static let statusBarMetric = StatusBarMetric.memory.rawValue
         static let showComputeColumn = true
@@ -68,8 +68,8 @@ final class SettingsStore: ObservableObject {
         static let showMemoryColumn = true
         static let showStorageColumn = false
         static let showNetworkColumn = true
-        static let useBlockDisplay = false
-        static let useContinuousColors = false
+        static let useBlockDisplay = true
+        static let useContinuousColors = true
         static let autoUpdateCheck = true
         static let appLanguage = LocaleManager.detectSystemLanguage()
     }
@@ -83,7 +83,7 @@ final class SettingsStore: ObservableObject {
     @AppStorage("refreshInterval") var refreshInterval = Defaults.refreshInterval
     @AppStorage("launchAtLogin") var launchAtLogin = Defaults.launchAtLogin
     @AppStorage("backgroundOpacity") var backgroundOpacity = Defaults.backgroundOpacity
-    @AppStorage("hudTheme") var hudTheme = Defaults.hudTheme
+    @AppStorage("hudPalette") var hudPalette = Defaults.hudPalette
     @AppStorage("hudCorner") var hudCorner = Defaults.hudCorner
     @AppStorage("hudMarginHorizontal") var hudMarginHorizontal = Defaults.hudMarginHorizontal
     @AppStorage("hudMarginVertical") var hudMarginVertical = Defaults.hudMarginVertical
@@ -111,7 +111,7 @@ final class SettingsStore: ObservableObject {
     @AppStorage("appLanguage") var appLanguage = Defaults.appLanguage
 
     @Published private(set) var availableFonts: [(name: String, label: String)] =
-        [(Defaults.fontName, "Departure Mono")] + HUDSystemFont.allCases.map { ($0.rawValue, $0.label) }
+        [("DepartureMono-Regular", "Departure Mono")] + HUDSystemFont.allCases.map { ($0.rawValue, $0.label) }
     private var requestedFonts = false
 
     func loadAvailableFontsIfNeeded() {
@@ -176,7 +176,7 @@ final class SettingsStore: ObservableObject {
     func resetToDefaults() throws {
         refreshInterval = Defaults.refreshInterval
         backgroundOpacity = Defaults.backgroundOpacity
-        hudTheme = Defaults.hudTheme
+        hudPalette = Defaults.hudPalette
         hudCorner = Defaults.hudCorner
         hudMarginHorizontal = Defaults.hudMarginHorizontal
         hudMarginVertical = Defaults.hudMarginVertical

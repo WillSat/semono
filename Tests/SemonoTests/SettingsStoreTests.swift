@@ -7,10 +7,13 @@ import Testing
 struct SettingsStoreTests {
     @Test @MainActor func currentSettingsAreTheDefaults() {
         #expect(SettingsStore.Defaults.refreshInterval == 2)
-        #expect(SettingsStore.Defaults.backgroundOpacity == 0.9)
+        #expect(SettingsStore.Defaults.backgroundOpacity == 0.75)
+        #expect(SettingsStore.Defaults.fontName == "PTMono-Bold")
+        #expect(SettingsStore.Defaults.fontScale == 0)
+        #expect(SettingsStore.Defaults.useBlockDisplay)
         #expect(SettingsStore.Defaults.hudCorner == HUDPosition.bottomRight.rawValue)
-        #expect(SettingsStore.Defaults.hudTheme == HUDTheme.dark.rawValue)
-        #expect(!SettingsStore.Defaults.useContinuousColors)
+        #expect(SettingsStore.Defaults.hudPalette == .classic)
+        #expect(SettingsStore.Defaults.useContinuousColors)
         #expect(SettingsStore.Defaults.showInFullscreen == false)
         #expect(SettingsStore.Defaults.statusBarMetric == StatusBarMetric.memory.rawValue)
         #expect(SettingsStore.Defaults.showComputeColumn)
@@ -65,8 +68,8 @@ struct SettingsStoreTests {
         }
     }
 
-    @Test func hudThemesAreDarkAndLight() {
-        #expect(HUDTheme.allCases.map(\.rawValue) == ["dark", "light"])
+    @Test func hudPalettesHaveStableKeys() {
+        #expect(HUDPalette.allCases.map(\.rawValue) == ["classic", "vaporwave", "whiteRed", "blueYellow"])
     }
 
     @Test @MainActor func defaultsChangePublishesObjectWillChange() async {

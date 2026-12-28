@@ -104,9 +104,9 @@ final class HUDView: NSView {
     }
 
     private func updatePanelColors() {
-        let ink = style.light ? NSColor.black : NSColor.white
+        let ink = NSColor.white
         panel.borderColor = ink.withAlphaComponent(0.16 * style.opacity).cgColor
-        let fill = NSColor(hex: style.light ? 0xF8FAFE : 0x10141D)
+        let fill = NSColor(hex: 0x10141D)
         panel.backgroundColor = fill.withAlphaComponent(style.opacity).cgColor
     }
 
@@ -192,8 +192,8 @@ final class HUDView: NSView {
 
     private func drawLabels() {
         panel.contents = bitmap(size: style.size) { context, _ in
-            let ink = style.light ? NSColor.black : NSColor.white
-            let tint = NSColor(hex: style.light ? 0x505966 : 0xB3BDCA)
+            let ink = NSColor.white
+            let tint = NSColor(hex: 0xB3BDCA)
             let padding = (5 * style.scale).rounded()
             for (index, cell) in cells.enumerated() {
                 let column = style.columns[index / 3]
@@ -238,10 +238,10 @@ final class HUDView: NSView {
 
     private func drawValue(_ reading: HUDReading, in rect: CGRect, context: CGContext) {
         let color: NSColor = switch reading.tint {
-        case .ink: NSColor(hex: style.light ? 0x122032 : 0xF1F5FC)
-        case .muted: NSColor(hex: style.light ? 0x35435A : 0xD5E0F3)
-        case .missing: NSColor(hex: style.light ? 0x8490A2 : 0x728198)
-        case .heat(let index): ColorScale.hudColor(index: index, light: style.light)
+        case .ink: NSColor(hex: 0xF1F5FC)
+        case .muted: NSColor(hex: 0xD5E0F3)
+        case .missing: NSColor(hex: 0x728198)
+        case .heat(let index): ColorScale.hudColor(index: index, palette: style.palette)
         }
         if let count = reading.segments {
             let inset = 2 * style.scale
@@ -251,7 +251,7 @@ final class HUDView: NSView {
                 let end = (CGFloat(i + 1) * step * pixelScale).rounded() / pixelScale
                 let bar = CGRect(x: inset + x, y: rect.midY - 3.5 * style.scale,
                                  width: max(0.5, end - x - 1 / pixelScale), height: 7 * style.scale)
-                let track = style.light ? NSColor.black : NSColor.white
+                let track = NSColor.white
                 context.setFillColor((i < count ? color : track.withAlphaComponent(0.16)).cgColor)
                 context.fill(bar)
             }
