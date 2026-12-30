@@ -20,7 +20,9 @@ in dBm, followed by upload (↑) and download (↓) speeds.
 
 New installations use PT Mono Bold at the standard size, a dark background at
 75% opacity and the Classic palette. If PT Mono Bold is unavailable, the HUD
-uses the system monospaced font. The preview shows sample readings.
+and preview use SF Mono Bold. Other unavailable faces use SF Mono Medium.
+The font picker shows the fallback after an arrow and keeps the saved choice.
+Departure Mono is bundled. PT Mono Bold is used when installed.
 
 - **Continuous Color Scale** is on by default. Choose Classic, Vaporwave,
   White → Red or Blue → Yellow. Turn it off for five discrete colors.
@@ -40,7 +42,20 @@ readings without changing your own HUD.
 
 - **Settings → Menu Bar** lets you pin CPU or GPU usage, power, memory, compressed memory, network traffic or a temperature. Choose the icon alone for a smaller footprint.
 - **Device Information** lets you search hardware and software details from `system_profiler`.
-- **Screen Corners** rounds the bottom corners of the built-in display.
+- **Tools → Screen Corners** rounds the bottom corners of the built-in display.
+- **Tools → Storage Viewer** scans a folder you choose. Open a folder in the
+  treemap by clicking its header or block. Area shows allocated space or
+  logical size. Filter by name, zoom into grouped small items and double-click
+  a file to reveal it in Finder. Unmeasured entries receive no area.
+  Green markers flag items worth reviewing, such as old installers, log
+  archives and cached files. Hover for the reason. Right-click any block
+  to request deletion. For a grouped block choose a single item first.
+  Confirm the full path to move it to macOS Trash. A folder includes all
+  its children even when the map is filtered. Protected, incomplete or
+  changed targets remain in place. Use Finder to put an item back.
+  Duplicate comparison is opt-in for supported local media, documents and
+  archives. It checks size, SHA-256 and bytes. Close Tools to discard the
+  report, selected scope and exclusions. No scan runs at launch.
 
 ### Data Monitor & Statistics
 

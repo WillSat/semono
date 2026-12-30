@@ -107,10 +107,10 @@ struct SemonoApp: App {
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
 
-        Window("Screen Corners", id: "tools") {
+        Window("Tools", id: "tools") {
             ToolsView()
         }
-        .defaultSize(width: 650, height: 480)
+        .defaultSize(width: 1060, height: 690)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
         .restorationBehavior(.disabled)

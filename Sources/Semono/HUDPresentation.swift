@@ -17,11 +17,32 @@ enum HUDSystemFont: String, CaseIterable {
 
     var label: String { "SF Mono " + String(describing: self).capitalized }
 
-    static func resolve(_ name: String, size: CGFloat) -> NSFont {
+    static let preferred = "PTMono-Bold"
+    static let departure = "DepartureMono-Regular"
+
+    private static let registration: Void = {
+        guard NSFont(name: departure, size: 11) == nil,
+              let url = SemonoResources.url("DepartureMono-Regular", "otf") else { return }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }()
+
+    static func choice(_ name: String, size: CGFloat = 11,
+                       lookup: (String, CGFloat) -> NSFont? = { NSFont(name: $0, size: $1) })
+        -> (font: NSFont, label: String) {
         if let system = Self(rawValue: name) {
-            return .monospacedSystemFont(ofSize: size, weight: system.weight)
+            return (.monospacedSystemFont(ofSize: size, weight: system.weight), system.label)
         }
-        return NSFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .medium)
+        if name == departure { _ = registration }
+        let title = name == preferred ? "PT Mono Bold" : name == departure ? "Departure Mono" : name
+        if let face = lookup(name, size) {
+            return (face, name == preferred || name == departure ? title : face.displayName ?? name)
+        }
+        let fallback: Self = name == preferred ? .bold : .medium
+        return (.monospacedSystemFont(ofSize: size, weight: fallback.weight), "\(title) → \(fallback.label)")
+    }
+
+    static func resolve(_ name: String, size: CGFloat) -> NSFont {
+        choice(name, size: size).font
     }
 }
 

@@ -16,7 +16,7 @@ final class SettingsStore: ObservableObject {
 
     private init() {
         if !availableFonts.contains(where: { $0.name == fontName }) {
-            availableFonts.append((fontName, NSFont(name: fontName, size: 11)?.displayName ?? fontName))
+            availableFonts.append((fontName, HUDSystemFont.choice(fontName).label))
         }
         if AppLanguage(rawValue: appLanguage) == nil {
             appLanguage = appLanguage.hasPrefix("zh") || appLanguage == "lzh"
@@ -59,7 +59,7 @@ final class SettingsStore: ObservableObject {
         static let showHUD = true
         static let showInFullscreen = false
         static let hideHUDNearPointer = false
-        static let fontName = "PTMono-Bold"
+        static let fontName = HUDSystemFont.preferred
         static let fontScale: Double = 0
         static let statusBarMetric = StatusBarMetric.memory.rawValue
         static let showComputeColumn = true
@@ -111,7 +111,8 @@ final class SettingsStore: ObservableObject {
     @AppStorage("appLanguage") var appLanguage = Defaults.appLanguage
 
     @Published private(set) var availableFonts: [(name: String, label: String)] =
-        [("DepartureMono-Regular", "Departure Mono")] + HUDSystemFont.allCases.map { ($0.rawValue, $0.label) }
+        ([HUDSystemFont.preferred, HUDSystemFont.departure] + HUDSystemFont.allCases.map(\.rawValue))
+            .map { ($0, HUDSystemFont.choice($0).label) }
     private var requestedFonts = false
 
     func loadAvailableFontsIfNeeded() {

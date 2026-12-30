@@ -167,7 +167,7 @@ enum WindowFronting {
         case .settings: ["Semono Settings", "Semono 设置"]
         case .deviceInfo: ["Device Information", "设备信息"]
         case .tools:
-            [LocaleManager.shared.localized("Screen Corners"), "Screen Corners"]
+            [LocaleManager.shared.localized("Tools"), "Tools"]
         case .monitor: [LocaleManager.shared.localized("Data Monitor & Statistics"), "Data Monitor & Statistics"]
         case .guide:
             [LocaleManager.shared.localized("User Guide"), "User Guide", "使用说明"]

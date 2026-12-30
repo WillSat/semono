@@ -105,10 +105,8 @@ if [ -f "icon.png" ]; then
     rm -rf "$(dirname "$ICONSET")"
 fi
 
-# Copy font to app bundle Resources
-if [ -f "Sources/${APP_NAME}/Resources/DepartureMono-Regular.otf" ]; then
-    cp "Sources/${APP_NAME}/Resources/DepartureMono-Regular.otf" "${BUNDLE_DIR}/Contents/Resources/"
-fi
+# Keep SwiftPM resources available to the packaged app too.
+cp "Sources/${APP_NAME}/Resources/DepartureMono-Regular.otf" "${BUNDLE_DIR}/Contents/Resources/"
 
 # Smoke-test the resident helper's protocol before signing the bundle. A
 # release with a helper that cannot answer `hello` would silently ship

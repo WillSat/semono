@@ -58,7 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
 
         pruneLegacyDefaults()
-        registerFont()
         alerts.configure()
         syncHistoryPreference()
         widgetRecorder?.setLanguage(SettingsStore.shared.appLanguage)
@@ -275,22 +274,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             NSApp.activate()
             WindowRouter.openGuide?()
-        }
-    }
-
-    // MARK: - Font
-
-    private func registerFont() {
-        guard let url = Bundle.main.url(forResource: "DepartureMono-Regular", withExtension: "otf") else {
-            return
-        }
-        var error: Unmanaged<CFError>?
-        let registered = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error)
-        if !registered {
-            // The HUD falls back to the monospaced system font; log the
-            // failure instead of letting it pass silently.
-            Logger(subsystem: "com.semono.app", category: "font")
-                .error("Departure Mono registration failed: \(String(describing: error?.takeRetainedValue().localizedDescription), privacy: .public)")
         }
     }
 }

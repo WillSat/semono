@@ -128,7 +128,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         infoMenuItem = infoItem
 
         let toolsItem = NSMenuItem(
-            title: menuTitle("Screen Corners"),
+            title: menuTitle("Tools"),
             action: #selector(openTools),
             keyEquivalent: ""
         )
@@ -270,7 +270,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         monitorItem.title = menuTitle("Data Monitor & Statistics")
         hudMenuItem?.title = locale.localized("Show HUD")
         infoMenuItem?.title = menuTitle("Device Information")
-        toolsMenuItem?.title = menuTitle("Screen Corners")
+        toolsMenuItem?.title = menuTitle("Tools")
         guideMenuItem?.title = menuTitle("User Guide")
         settingsMenuItem?.title = menuTitle("Settings...")
         aboutMenuItem?.title = menuTitle("About Semono")
@@ -296,7 +296,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         lidItem.image = menuIcon("laptopcomputer", description: lidItem.title)
         monitorItem.image = menuIcon("chart.xyaxis.line", description: monitorItem.title)
         infoMenuItem?.image = menuIcon("desktopcomputer", description: locale.localized("Device Information"))
-        toolsMenuItem?.image = menuIcon("rectangle.roundedbottom", description: locale.localized("Screen Corners"))
+        toolsMenuItem?.image = menuIcon("wrench.and.screwdriver", description: locale.localized("Tools"))
         guideMenuItem?.image = menuIcon("book", description: locale.localized("User Guide"))
         settingsMenuItem?.image = menuIcon("gearshape", description: menuTitle("Settings..."))
         quitMenuItem?.image = menuIcon("rectangle.portrait.and.arrow.right", description: locale.localized("Quit Semono"))

@@ -156,7 +156,7 @@ struct UserGuideView: View {
         Button {
             WindowRouter.openTools?()
         } label: {
-            Label(t("Screen Corners"), systemImage: "rectangle.roundedbottom")
+            Label(t("Tools"), systemImage: "wrench.and.screwdriver")
         }
         .controlSize(.large)
         paragraph("Round the lower corners of the built-in display. Choose Advanced to adjust the radius and curvature. The corners fade when the pointer approaches.")

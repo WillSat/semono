@@ -23,29 +23,8 @@ struct ScreenCornersToolView: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "rectangle.roundedbottom")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        LinearGradient(
-                            colors: [.indigo, .purple],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        in: .rect(cornerRadius: 8)
-                    )
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(t("Enable Screen Corners"))
-                        .font(.headline)
-                    Text(t("Rounds the bottom two corners of the built-in display, above all windows."))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
+            HStack(spacing: 12) {
+                Text(t("Enable Screen Corners")).font(.headline)
                 Spacer(minLength: 12)
 
                 Toggle("", isOn: $enabled)

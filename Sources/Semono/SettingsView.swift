@@ -165,8 +165,8 @@ struct SettingsView: View {
                 ForEach(SettingsGroup.allCases) { group in
                     Section {
                         ForEach(SettingsSection.sections(in: group)) { section in
-                            SettingsSidebarRow(
-                                section: section,
+                            SidebarItemLabel(
+                                icon: section.icon, tint: section.tint,
                                 title: t(section.titleKey)
                             )
                             .tag(section)
@@ -372,6 +372,7 @@ struct SettingsView: View {
                     }
                     .labelsHidden()
                     .frame(width: 244)
+                    .help(HUDSystemFont.choice(settings.fontName).label)
                     .onAppear { settings.loadAvailableFontsIfNeeded() }
                 }
                 SettingsRow(
@@ -669,17 +670,18 @@ struct SettingsView: View {
 
 // MARK: - Sidebar row
 
-private struct SettingsSidebarRow: View {
-    let section: SettingsSection
+struct SidebarItemLabel: View {
+    let icon: String
+    let tint: Color
     let title: String
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: section.icon)
+            Image(systemName: icon)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(section.tint)
+                .foregroundStyle(tint)
                 .frame(width: 20, height: 20)
-                .background(section.tint.opacity(0.13), in: .rect(cornerRadius: 5))
+                .background(tint.opacity(0.13), in: .rect(cornerRadius: 5))
 
             Text(title)
                 .lineLimit(2)
@@ -724,17 +726,28 @@ private struct SettingsDetailView<Content: View>: View {
     }
 
     private var header: some View {
+        DetailHeading(icon: section.icon, tint: section.tint, title: t(section.titleKey), subtitle: t(section.subtitleKey))
+    }
+}
+
+struct DetailHeading: View {
+    let icon: String
+    let tint: Color
+    let title: String
+    let subtitle: String
+
+    var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            Image(systemName: section.icon)
+            Image(systemName: icon)
                 .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(section.tint)
+                .foregroundStyle(tint)
                 .frame(width: 46, height: 46)
-                .background(section.tint.opacity(0.14), in: .rect(cornerRadius: 12))
+                .background(tint.opacity(0.14), in: .rect(cornerRadius: 12))
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(t(section.titleKey))
+                Text(title)
                     .font(.system(size: 26, weight: .semibold))
-                Text(t(section.subtitleKey))
+                Text(subtitle)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
